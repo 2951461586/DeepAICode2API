@@ -56,7 +56,86 @@ func TestProofOffOmitsHeader(t *testing.T) {
 	}
 }
 
-// TestProofRandomSendsHex 是协议面对齐：random 模式发 32 位 hex（合法区间 24–64）。
+// TestProofCallOmitsHeaderWithoutCheckIn 锁住桌面端 0.3.53 语义：
+// 尚未收到有效签到 nonce 时，模型调用必须省略 X-DeepAI-Code-Proof（不发空 n），
+// 而 /theos 首次签到仍允许以 n="" 发送。
+func TestProofCallOmitsHeaderWithoutCheckIn(t *testing.T) {
+	var got http.Header
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"enabled":true,"balance":"1.00000","lane_version":8}`)
+	})
+	c.Proof = ProofConfig{Mode: ProofModeRandom}
+	acct := &Account{APIKey: "k-no-checkin"}
+
+	// 未签到前：模型调用必须省略 Proof 头。
+	if _, err := c.OpenModel(context.Background(), acct, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
+		t.Fatalf("OpenModel: %v", err)
+	}
+	if v, ok := got[HeaderProof]; ok {
+		t.Fatalf("无签到 nonce 时模型调用应省略 %s，实际 %v", HeaderProof, v)
+	}
+
+	// /theos 首次签到允许 n=""：random 模式仍应带上 Proof 头。
+	if _, err := c.Theos(context.Background(), acct); err != nil {
+		t.Fatalf("Theos: %v", err)
+	}
+	if v := got.Get(HeaderProof); !proofValuePattern.MatchString(v) {
+		t.Fatalf("/theos 首次签到应带 %s，实际 %q", HeaderProof, v)
+	}
+}
+
+// TestProofCallUsesLatestCheckInNonce 验证模型调用标签使用最新 /theos 下发的 checkIn.nonce，
+// 而不是滞后一轮的 ackedNonce（Windows 与 Linux 均执行）。
+func TestProofCallUsesLatestCheckInNonce(t *testing.T) {
+	const (
+		nonce1 = "11111111111111111111111111111111"
+		nonce2 = "22222222222222222222222222222222"
+	)
+	theosCalls := 0
+	var gotCallProof string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, PathTheos) {
+			theosCalls++
+			n := nonce1
+			if theosCalls >= 2 {
+				n = nonce2
+			}
+			_, _ = io.WriteString(w, `{"enabled":true,"lane_version":8,"check_in":{"nonce":"`+n+`","seconds":600}}`)
+			return
+		}
+		gotCallProof = r.Header.Get(HeaderProof)
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	})
+	c.Proof = ProofConfig{Mode: ProofModeRandom}
+	acct := &Account{APIKey: "k-latest"}
+
+	// 第 1 次 /theos 拿到 nonce1（尚未回传，ackedNonce 仍为空）。
+	if _, err := c.Theos(context.Background(), acct); err != nil {
+		t.Fatalf("Theos #1: %v", err)
+	}
+	if got := latestCheckInNonce(c, acct); got != nonce1 {
+		t.Fatalf("首次 /theos 后 latestCheckInNonce = %q，期望 %q", got, nonce1)
+	}
+	if _, err := c.OpenModel(context.Background(), acct, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
+		t.Fatalf("OpenModel #1: %v", err)
+	}
+	if !proofValuePattern.MatchString(gotCallProof) {
+		t.Fatalf("拿到 nonce1 后模型调用应带 %s，实际 %q", HeaderProof, gotCallProof)
+	}
+
+	// 第 2 次 /theos 回传 nonce1 并拿到新 nonce2：latestCheckInNonce 必须前进到 nonce2。
+	if _, err := c.Theos(context.Background(), acct); err != nil {
+		t.Fatalf("Theos #2: %v", err)
+	}
+	if got := latestCheckInNonce(c, acct); got != nonce2 {
+		t.Fatalf("第二次 /theos 后 latestCheckInNonce = %q，期望最新 %q（而非旧 ackedNonce）", got, nonce2)
+	}
+}
+
+// TestProofRandomSendsHex 是协议面对齐：拿到签到 nonce 后 random 模式发 32 位 hex（合法区间 24–64）。
 func TestProofRandomSendsHex(t *testing.T) {
 	var got http.Header
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -64,8 +143,10 @@ func TestProofRandomSendsHex(t *testing.T) {
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	})
 	c.Proof = ProofConfig{Mode: ProofModeRandom}
+	acct := &Account{APIKey: "k"}
+	c.captureCheckIn(acct, []byte(`{"check_in":{"nonce":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","seconds":600}}`))
 
-	if _, err := c.OpenModel(context.Background(), &Account{APIKey: "k"}, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
+	if _, err := c.OpenModel(context.Background(), acct, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
 		t.Fatalf("OpenModel: %v", err)
 	}
 	v := got.Get(HeaderProof)
@@ -74,7 +155,7 @@ func TestProofRandomSendsHex(t *testing.T) {
 	}
 
 	// 两次调用不能是同一个值（否则就不是随机而是常量）。
-	_, _ = c.OpenModel(context.Background(), &Account{APIKey: "k"}, PathChat, []byte(`{"model":"x"}`), "")
+	_, _ = c.OpenModel(context.Background(), acct, PathChat, []byte(`{"model":"x"}`), "")
 	if again := got.Get(HeaderProof); again == v {
 		t.Fatalf("两次随机值相同: %q", v)
 	}
@@ -101,33 +182,56 @@ func writeHelper(t *testing.T, out string) string {
 	return script
 }
 
-// TestProofHelperUsesOutput 验证 helper 模式：把输入喂给 helper、采用它的输出。
+// TestProofHelperUsesOutput 验证 helper 模式：把最新签到 nonce 与请求体摘要喂给 helper、采用它的输出。
 func TestProofHelperUsesOutput(t *testing.T) {
+	const (
+		nonce1 = "11111111111111111111111111111111"
+		nonce2 = "22222222222222222222222222222222"
+	)
 	helper := writeHelper(t, "1383b80e3ea1b91f0dd76d74")
+	theosCalls := 0
 	var got http.Header
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
+		if strings.HasSuffix(r.URL.Path, PathTheos) {
+			theosCalls++
+			n := nonce1
+			if theosCalls >= 2 {
+				n = nonce2
+			}
+			_, _ = io.WriteString(w, `{"enabled":true,"lane_version":8,"check_in":{"nonce":"`+n+`","seconds":600}}`)
+			return
+		}
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	})
 	c.Proof = ProofConfig{Mode: ProofModeHelper, Helper: helper}
+	acct := &Account{APIKey: "k"}
 
-	if _, err := c.OpenModel(context.Background(), &Account{APIKey: "k"}, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
+	// 连续两次 /theos：第 2 次回传 nonce1、收到新 nonce2。
+	if _, err := c.Theos(context.Background(), acct); err != nil {
+		t.Fatalf("Theos #1: %v", err)
+	}
+	if _, err := c.Theos(context.Background(), acct); err != nil {
+		t.Fatalf("Theos #2: %v", err)
+	}
+
+	if _, err := c.OpenModel(context.Background(), acct, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
 		t.Fatalf("OpenModel: %v", err)
 	}
 	if v := got.Get(HeaderProof); v != "1383b80e3ea1b91f0dd76d74" {
 		t.Fatalf("%s = %q，期望 helper 的输出", HeaderProof, v)
 	}
 
-	// 输入必须是调用标签形态：{n, b=sha256(body)}。
+	// 输入必须是调用标签形态：{n=最新 nonce2, b=sha256(body)}。
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(helper), "input.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	if !strings.Contains(text, `"b":"`) || !strings.Contains(text, `"n":`) {
-		t.Fatalf("helper 收到的输入不对: %s", text)
+	if !strings.Contains(text, `"n":"`+nonce2+`"`) {
+		t.Fatalf("helper 收到的 n 应是最新 checkIn.nonce %s: %s", nonce2, text)
 	}
-	if want := sha256Hex([]byte(`{"model":"x"}`)); !strings.Contains(text, want) {
+	if want := sha256Hex([]byte(`{"model":"x"}`)); !strings.Contains(text, `"b":"`+want+`"`) {
 		t.Fatalf("helper 输入里缺少 sha256(body) %s: %s", want, text)
 	}
 }
@@ -154,7 +258,10 @@ func TestProofHelperFailuresOmitHeader(t *testing.T) {
 				_, _ = io.WriteString(w, `{"ok":true}`)
 			})
 			cli.Proof = ProofConfig{Mode: ProofModeHelper, Helper: c.helper}
-			if _, err := cli.OpenModel(context.Background(), &Account{APIKey: "k"}, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
+			acct := &Account{APIKey: "k"}
+			// 预先塞入有效签到 nonce，确保真正走到 helper 执行失败路径而非提前因空 nonce 省略。
+			cli.captureCheckIn(acct, []byte(`{"check_in":{"nonce":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","seconds":600}}`))
+			if _, err := cli.OpenModel(context.Background(), acct, PathChat, []byte(`{"model":"x"}`), ""); err != nil {
 				t.Fatalf("OpenModel 不该因自证失败而报错: %v", err)
 			}
 			if v, ok := got[HeaderProof]; ok {

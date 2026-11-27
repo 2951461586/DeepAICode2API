@@ -323,6 +323,7 @@ const (
 	PathSessionTurn         = "/session_turn"
 	PathSignIn              = "/desktop_auth/"
 	PathExchange            = "/desktop_auth/exchange/"
+	PathExchangeV2          = "/desktop_auth/exchange/v2/"
 
 	// 根路径（不在 /deepai_code 之下）。
 	PathUsageSummary      = "/get_usage_summary"
@@ -332,12 +333,27 @@ const (
 	PathGravityDisplay    = "/gravity-display-proxy"
 	PathGravityImpression = "/gravity-imp"
 
-	// DefaultOrigin 是生产环境上游地址。
+	// DefaultOrigin 是生产环境主上游地址（也是浏览器登录页钉死的域名）。
 	DefaultOrigin = "https://api.deepai.org"
+	// AlternateOrigin 是桌面端 0.3.50+ 默认使用的备用生产上游地址。
+	AlternateOrigin = "https://api2.deepai.org"
 
 	// DefaultModel 是目录不可用时的兜底模型。
 	DefaultModel = "glm-5.3-flash"
 )
+
+// SignInOrigin 返回浏览器登录页应使用的上游源。
+//
+// 与桌面端 0.3.50–0.3.53（src/deepai/api.ts: deepAISignInUrl）一致：
+// 生产双域名（api.deepai.org / api2.deepai.org）统一钉死在 api.deepai.org，
+// 避免 OAuth 登录页跳转到 api2；非生产覆盖（自建代理 / 本地测试桩）原样保留。
+func SignInOrigin(apiOrigin string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(apiOrigin), "/")
+	if strings.EqualFold(trimmed, DefaultOrigin) || strings.EqualFold(trimmed, AlternateOrigin) {
+		return DefaultOrigin
+	}
+	return trimmed
+}
 
 // Model 是上游模型目录中的一个条目。
 type Model struct {

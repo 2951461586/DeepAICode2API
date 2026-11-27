@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestNewClientIsInferenceShaped 固化「推理客户端不带浏览器指纹」的约定。
@@ -172,6 +173,32 @@ func TestSignInURLWithPKCE(t *testing.T) {
 	}
 	if q.Get(PKCEMethodParam) != PKCEMethodS256 {
 		t.Fatalf("%s = %q，期望 S256", PKCEMethodParam, q.Get(PKCEMethodParam))
+	}
+}
+
+// TestSignInURLPinsProductionOrigin 对齐桌面端 0.3.50–0.3.53：
+// 生产双域名（api.deepai.org / api2.deepai.org）的浏览器登录页统一钉死到 api.deepai.org，
+// 非生产覆盖（测试桩 / 自建网关）原样保留。
+func TestSignInURLPinsProductionOrigin(t *testing.T) {
+	cases := []struct {
+		origin string
+		want   string
+	}{
+		{DefaultOrigin, DefaultOrigin},
+		{AlternateOrigin, DefaultOrigin},
+		{"https://API2.DEEPAI.ORG/", DefaultOrigin},
+		{"https://API.DEEPAI.ORG/", DefaultOrigin},
+		{"http://127.0.0.1:9999", "http://127.0.0.1:9999"},
+		{"https://gw.example.com/", "https://gw.example.com"},
+	}
+	for _, tc := range cases {
+		c := NewClientWithFingerprint("", "")
+		c.Origin = tc.origin
+		got := c.SignInURL("st", 10087, "")
+		wantPrefix := tc.want + ModelBasePath + PathSignIn + "?"
+		if !strings.HasPrefix(got, wantPrefix) {
+			t.Errorf("Origin=%q → SignInURL=%q，期望前缀 %q", tc.origin, got, wantPrefix)
+		}
 	}
 }
 
@@ -419,10 +446,14 @@ func TestExchangeCode(t *testing.T) {
 	}
 }
 
-// TestExchangeCodeWithPKCE 对齐桌面端 0.3.45：兑换时带上与 challenge 配对的 code_verifier。
+// TestExchangeCodeWithPKCE 对齐桌面端 0.3.53：PKCE 兑换优先打 exchange/v2/，带上配对的 code_verifier。
 func TestExchangeCodeWithPKCE(t *testing.T) {
-	var gotBody map[string]string
+	var (
+		gotPath string
+		gotBody map[string]string
+	)
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
 		b, _ := io.ReadAll(r.Body)
 		gotBody = nil
 		if err := json.Unmarshal(b, &gotBody); err != nil {
@@ -438,6 +469,9 @@ func TestExchangeCodeWithPKCE(t *testing.T) {
 	if _, err := c.ExchangeCode(context.Background(), "auth-code-2", verifier); err != nil {
 		t.Fatalf("ExchangeCode: %v", err)
 	}
+	if gotPath != ModelBasePath+PathExchangeV2 {
+		t.Fatalf("PKCE 兑换应优先打 %q，实际 %q", ModelBasePath+PathExchangeV2, gotPath)
+	}
 	if gotBody["code"] != "auth-code-2" {
 		t.Fatalf("code = %q", gotBody["code"])
 	}
@@ -447,6 +481,130 @@ func TestExchangeCodeWithPKCE(t *testing.T) {
 	if PKCEChallenge(gotBody[PKCEParamVerifier]) != challenge {
 		t.Fatal("回传的 verifier 与先前发出的 challenge 不配对")
 	}
+}
+
+// TestExchangeCodePKCEFallbackOn404 验证首轮打 v2/ 返回 404 时立即回退旧路径 /exchange/。
+func TestExchangeCodePKCEFallbackOn404(t *testing.T) {
+	var paths []string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.URL.Path == ModelBasePath+PathExchangeV2 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = io.WriteString(w, `{"api_key":"sk-v1","username":"bob","is_pro":false}`)
+	})
+
+	cred, err := c.ExchangeCode(context.Background(), "auth-code-404", "verifier-123")
+	if err != nil {
+		t.Fatalf("404 回退旧路径应成功，实际 err=%v", err)
+	}
+	if cred.APIKey != "sk-v1" {
+		t.Fatalf("APIKey = %q", cred.APIKey)
+	}
+	wantPaths := []string{ModelBasePath + PathExchangeV2, ModelBasePath + PathExchange}
+	if len(paths) != len(wantPaths) || paths[0] != wantPaths[0] || paths[1] != wantPaths[1] {
+		t.Fatalf("请求路径序列 = %v，期望 %v", paths, wantPaths)
+	}
+}
+
+// TestExchangeCodePKCERetries409And5xx 验证 PKCE v2 兑换对 409/5xx 最多重试 2 次（共 3 次尝试），
+// 而 400 或无 PKCE 的旧路径不做重试。
+func TestExchangeCodePKCERetries409And5xx(t *testing.T) {
+	oldBase := exchangeRetryBase
+	exchangeRetryBase = time.Millisecond
+	t.Cleanup(func() { exchangeRetryBase = oldBase })
+
+	t.Run("v2 409→503→200 重试后成功", func(t *testing.T) {
+		var calls int
+		statuses := []int{http.StatusConflict, http.StatusServiceUnavailable, http.StatusOK}
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != ModelBasePath+PathExchangeV2 {
+				t.Errorf("重试期间应始终打 v2/，实际 %q", r.URL.Path)
+			}
+			st := statuses[calls]
+			calls++
+			w.WriteHeader(st)
+			if st == http.StatusOK {
+				_, _ = io.WriteString(w, `{"api_key":"sk-ok","username":"u","is_pro":false}`)
+			}
+		})
+		cred, err := c.ExchangeCode(context.Background(), "code-retry", "verifier-abc")
+		if err != nil {
+			t.Fatalf("第 3 次成功应返回凭据，实际 err=%v", err)
+		}
+		if cred.APIKey != "sk-ok" || calls != 3 {
+			t.Fatalf("APIKey=%q calls=%d，期望 sk-ok / 3", cred.APIKey, calls)
+		}
+	})
+
+	t.Run("v2 连续 502 最多尝试 3 次后返回错误", func(t *testing.T) {
+		var calls int
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"error":{"message":"bad gateway"}}`)
+		})
+		_, err := c.ExchangeCode(context.Background(), "code-502", "verifier-abc")
+		var he *HTTPError
+		if !errors.As(err, &he) || he.Status != http.StatusBadGateway {
+			t.Fatalf("期望 502 HTTPError，得到 %v", err)
+		}
+		if calls != 3 {
+			t.Fatalf("期望共尝试 3 次（首轮+2 次重试），实际 %d", calls)
+		}
+	})
+
+	t.Run("v2 400 不重试", func(t *testing.T) {
+		var calls int
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusBadRequest)
+		})
+		_, err := c.ExchangeCode(context.Background(), "code-400", "verifier-abc")
+		var he *HTTPError
+		if !errors.As(err, &he) || he.Status != http.StatusBadRequest || calls != 1 {
+			t.Fatalf("400 不应重试: err=%v calls=%d", err, calls)
+		}
+	})
+
+	t.Run("无 PKCE 旧路径 503 不重试", func(t *testing.T) {
+		var calls int
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if r.URL.Path != ModelBasePath+PathExchange {
+				t.Errorf("无 PKCE 应直打旧路径，实际 %q", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+		})
+		_, err := c.ExchangeCode(context.Background(), "code-legacy", "")
+		var he *HTTPError
+		if !errors.As(err, &he) || he.Status != http.StatusServiceUnavailable || calls != 1 {
+			t.Fatalf("旧路径 503 不应重试: err=%v calls=%d", err, calls)
+		}
+	})
+
+	t.Run("退避期间 ctx 取消立刻中止", func(t *testing.T) {
+		exchangeRetryBase = 5 * time.Second
+		t.Cleanup(func() { exchangeRetryBase = time.Millisecond })
+		ctx, cancel := context.WithCancel(context.Background())
+		var calls int
+		c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(http.StatusServiceUnavailable)
+			go func() {
+				time.Sleep(15 * time.Millisecond)
+				cancel()
+			}()
+		})
+		_, err := c.ExchangeCode(ctx, "code-cancel", "verifier-abc")
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("期望 context.Canceled，得到 %v", err)
+		}
+		if calls != 1 {
+			t.Fatalf("取消后不应继续重试，实际 calls=%d", calls)
+		}
+	})
 }
 
 func TestExchangeCodeRejectsBadKey(t *testing.T) {

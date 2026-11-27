@@ -22,9 +22,10 @@ import (
 // 桌面端的值来自随包原生 helper `resource-monitor --attest`：helper 用**本构建的
 // 密钥**对一段输入做签名，输出 24–64 位 hex。两种输入形态：
 //
-//	签到证明（/theos）：{"n": 签到 nonce | "", "a": sha256(apiKey), "m": 机器指纹,
+//	签到证明（/theos）：{"n": 即将回传的签到 nonce | "", "a": sha256(apiKey), "m": 机器指纹,
 //	                     "i": 实例号, "v": 应用版本}
-//	调用标签（模型调用）：{"n": 上次签到 nonce, "b": sha256(请求体)}
+//	调用标签（模型调用）：{"n": 最近一次 /theos 下发的 checkIn.nonce, "b": sha256(请求体)}
+//	                      （未拿到有效签到 nonce 时省略该头）
 //
 // 网关没有那个构建密钥，所以**能不能产出自证取决于运维有没有把 helper 放到
 // 这台机器上**。因此这里做成三档显式模式（DEEPAI_PROOF），而不是偷偷伪造：
@@ -173,28 +174,37 @@ func (c *Client) proofCheckInValue(acct *Account, nonce string) string {
 
 // proofCallValue 生成模型调用上的请求标签；空串表示省略。
 //
-// n 用「上一次成功回传的签到 nonce」：与桌面端 laneProof.ts 的取法一致，
-// 没有签到过就是空串。
+// 与桌面端 0.3.53（DeepAIAccount.ts: callProof）对齐：
+//   - n 取最近一次 /theos 响应下发的有效 checkIn.nonce（而不是上一次回传的旧 nonce）；
+//   - 尚未拿到有效签到 nonce 时直接省略该头（不调用 helper，也不发空 n）。
 func (c *Client) proofCallValue(acct *Account, body []byte) string {
 	if c == nil || !c.Proof.enabled() {
 		return ""
 	}
+	nonce := latestCheckInNonce(c, acct)
+	if nonce == "" {
+		return ""
+	}
 	return c.signProof(map[string]any{
-		"n": lastAckedNonce(c, acct),
+		"n": nonce,
 		"b": sha256Hex(body),
 	})
 }
 
-// lastAckedNonce 返回该账号最近一次**成功回传**的签到 nonce（没有就是空串）。
+// latestCheckInNonce 返回该账号最近一次 /theos 响应下发的有效签到 nonce（没有就是空串）。
 //
-// 注意区分「拿到 nonce」与「回传完成」：调用标签要用后者（桌面端 laneProof.ts
-// 也是这么取的），否则会把一个上游还没确认的挑战算进自证输入。
-func lastAckedNonce(c *Client, acct *Account) string {
+// 桌面端 noteCheckIn 在每次收到 /theos 响应（含 403 拒绝）后立即更新 checkIn，
+// 紧随其后的模型调用用最新的 checkIn.nonce 生成调用标签；此前取 st.ackedNonce
+// 会导致首轮签到后为空、第二轮起始终滞后一个周期。
+func latestCheckInNonce(c *Client, acct *Account) string {
 	if c == nil || acct == nil {
 		return ""
 	}
 	st := c.stateFor(acct)
 	c.checkIns.mu.Lock()
 	defer c.checkIns.mu.Unlock()
-	return st.ackedNonce
+	if st.checkIn == nil || !st.checkIn.Valid() {
+		return ""
+	}
+	return st.checkIn.Nonce
 }

@@ -408,3 +408,79 @@ func TestLoginPKCEDisabledByEnv(t *testing.T) {
 	}
 	s.Pool.Wait()
 }
+
+// 当上游源设为备用生产域名 api2.deepai.org 时，/login/open 必须把浏览器登录页
+// 钉死在 api.deepai.org，且 isSafeLoginURL 允许该合法跳转并继续拒绝其它域名。
+func TestLoginOpenPinsAPI2ToDefaultOrigin(t *testing.T) {
+	u := loginUpstream(t, "k", "u")
+	s, _ := newTestServer(t, u)
+	s.Up.Origin = deepai.AlternateOrigin
+
+	sid, _ := startLogin(t, s)
+	rec := do(t, s, http.MethodGet, "/login/open?id="+sid, "", "")
+	if rec.Code != http.StatusFound {
+		t.Fatalf("api2 上游的 /login/open 应 302，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	loc, err := neturl.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("解析 Location: %v", err)
+	}
+	if loc.Scheme != "https" || !strings.EqualFold(loc.Host, "api.deepai.org") {
+		t.Fatalf("api2 下的登录跳转应钉死在 https://api.deepai.org，实际 %s", loc.String())
+	}
+
+	if !isSafeLoginURL("https://api.deepai.org/deepai_code/desktop_auth/?state=x", deepai.AlternateOrigin) {
+		t.Fatal("api2 源应允许钉死后的 api.deepai.org 登录地址")
+	}
+	if isSafeLoginURL("https://api2.deepai.org/deepai_code/desktop_auth/?state=x", deepai.AlternateOrigin) {
+		t.Fatal("api2 源不应允许未钉死的 api2.deepai.org 登录地址")
+	}
+	if isSafeLoginURL("https://evil.example/deepai_code/desktop_auth/?state=x", deepai.AlternateOrigin) {
+		t.Fatal("第三方域名必须被 isSafeLoginURL 拒绝")
+	}
+}
+
+// PKCE 开启时，上游提供 /desktop_auth/exchange/v2/ 应直接命中 v2 路径完成兑换。
+func TestLoginPKCEUsesExchangeV2(t *testing.T) {
+	var gotV2 bool
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/desktop_auth/exchange/v2/"):
+			gotV2 = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"api_key":"pkce-v2-key","username":"pkce-v2-user","is_pro":false}`)
+		case strings.HasSuffix(r.URL.Path, "/theos"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"enabled":true,"balance":"200","granted":"200","lane_version":8}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	s, _ := newTestServer(t, u)
+
+	sid, state := startLogin(t, s)
+	sess := s.Login.get(sid)
+	cb := "http://127.0.0.1:34105/auth-callback?code=pkce-v2-code&state=" + state
+	rec := do(t, s, http.MethodPost, "/admin/api/login/callback", "",
+		`{"session_id":"`+sid+`","callback":"`+cb+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login/callback 应 200，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	if !gotV2 {
+		t.Fatal("PKCE 兑换应命中 /desktop_auth/exchange/v2/")
+	}
+	u.mu.Lock()
+	var found bool
+	for _, req := range u.requests {
+		if strings.HasSuffix(req.Path, "/desktop_auth/exchange/v2/") {
+			if v, _ := req.Payload[deepai.PKCEParamVerifier].(string); v == sess.Verifier {
+				found = true
+			}
+		}
+	}
+	u.mu.Unlock()
+	if !found {
+		t.Fatal("v2 兑换请求未携带配对的 code_verifier")
+	}
+	s.Pool.Wait()
+}

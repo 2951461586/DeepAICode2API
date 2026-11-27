@@ -277,13 +277,16 @@ func (s *Server) handleLoginOpen(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusFound)
 }
 
-// isSafeLoginURL 校验登录跳转目标是否落在配置的上游源上。
+// isSafeLoginURL 校验登录跳转目标是否落在允许的上游登录源上。
+//
+// 上游源为生产备用域名（api2.deepai.org）时，SignInURL 会按桌面端 0.3.50+ 规则
+// 钉死到 api.deepai.org，这里用同一个 SignInOrigin 判定，避免误拒合法跳转。
 func isSafeLoginURL(raw, origin string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false
 	}
-	o, err := url.Parse(origin)
+	o, err := url.Parse(deepai.SignInOrigin(origin))
 	if err != nil {
 		return false
 	}
