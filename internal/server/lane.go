@@ -6,12 +6,31 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"deepaicode2api/internal/deepai"
 	"deepaicode2api/internal/logx"
 	"deepaicode2api/internal/store"
 )
+
+// laneTracker 持有车道探测节流与 /theos 上游车道观测（零值可用）。
+type laneTracker struct {
+	mu        sync.Mutex
+	checkedAt time.Time
+	upstream  atomic.Int64
+}
+
+func (l *laneTracker) tryStartProbe() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if time.Since(l.checkedAt) < laneProbeCooldown {
+		return false
+	}
+	l.checkedAt = time.Now()
+	return true
+}
 
 // laneProbeCooldown 是两次车道探测之间的最小间隔。
 //
@@ -29,7 +48,7 @@ func atoiOr(v string, def int) int {
 }
 
 // UpstreamLane 返回 /theos 回报的上游车道（0 = 尚未观测到）。
-func (s *Server) UpstreamLane() int { return int(s.upstreamLane.Load()) }
+func (s *Server) UpstreamLane() int { return int(s.lane.upstream.Load()) }
 
 // LaneDrift 返回「上游车道 − 网关当前车道」。
 //
@@ -53,7 +72,7 @@ func (s *Server) noteUpstreamLane(v int) {
 	if v <= 0 {
 		return
 	}
-	prev := s.upstreamLane.Swap(int64(v))
+	prev := s.lane.upstream.Swap(int64(v))
 	if prev == int64(v) {
 		return
 	}
@@ -119,14 +138,9 @@ func (s *Server) RefreshLane(ctx context.Context) (string, error) {
 		return s.CurrentLane(), errors.New("没有可用账号：上游 /models 需要 Api-Key，无法探测车道")
 	}
 
-	s.laneMu.Lock()
-	if time.Since(s.laneCheckedAt) < laneProbeCooldown {
-		lane := s.CurrentLane()
-		s.laneMu.Unlock()
-		return lane, nil
+	if !s.lane.tryStartProbe() {
+		return s.CurrentLane(), nil
 	}
-	s.laneCheckedAt = time.Now()
-	s.laneMu.Unlock()
 
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -158,11 +172,7 @@ func (s *Server) applyLane(lane string) {
 	}
 
 	s.Up.SetLane(lane)
-	s.proxyMu.Lock()
-	for _, c := range s.proxyClients {
-		c.SetLane(lane)
-	}
-	s.proxyMu.Unlock()
+	s.proxyClients.setLane(lane)
 
 	if prev != lane {
 		log.Printf("[lane] 车道切换: %s → %s", prev, lane)

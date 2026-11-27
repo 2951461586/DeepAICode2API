@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"deepaicode2api/internal/credimport"
-	"deepaicode2api/internal/deepai"
+	"deepaicode2api/internal/model"
 )
 
 // MarkVerified 把账号标记为邮箱已验证（按 ID 或邮箱定位）。
 func (p *Service) MarkVerified(id, email string) error {
 	// 幂等：重复置 true 无害。
-	mark := func(a *deepai.Account) { a.EmailVerified = true }
+	mark := func(a *model.Account) { a.EmailVerified = true }
 
 	// 先按 ID 定位；补跑时台账里的 ID 可能已失效，再按邮箱回退。
 	if id = strings.TrimSpace(id); id != "" && p.store.UpdateAccount(id, mark) {
@@ -32,7 +32,7 @@ func (p *Service) MarkVerified(id, email string) error {
 }
 
 // EnrollRegistration 是入池的唯一写入口（管理接口与浏览器登录共用）。
-func (p *Service) EnrollRegistration(reg deepai.Registration, al *deepai.Allowance) (string, bool, error) {
+func (p *Service) EnrollRegistration(reg model.Registration, al *model.Allowance) (string, bool, error) {
 	acct, err := credimport.AccountFromRegistration(reg)
 	if err != nil {
 		return "", false, err
@@ -49,7 +49,7 @@ func (p *Service) EnrollRegistration(reg deepai.Registration, al *deepai.Allowan
 
 	isNew := p.store.UpsertAccount(acct)
 	// Upsert 会保留旧运行态；把本次验证结果显式写回。
-	p.store.UpdateAccount(acct.ID, func(stored *deepai.Account) {
+	p.store.UpdateAccount(acct.ID, func(stored *model.Account) {
 		stored.Status = "ok"
 		stored.Failures = 0
 		stored.LastErr = ""
@@ -78,7 +78,7 @@ func (p *Service) EnrollRegistration(reg deepai.Registration, al *deepai.Allowan
 //
 // 解析不了 / 字段缺失都按“未知”（返回 false）处理：宁可多探一次，
 // 也不要把可用账号判死。
-func PositiveQuota(al *deepai.Allowance) bool {
+func PositiveQuota(al *model.Allowance) bool {
 	if al == nil || !al.Enabled {
 		return false
 	}
@@ -93,8 +93,8 @@ func PositiveQuota(al *deepai.Allowance) bool {
 // （R2 实测：新批入池后立刻压测，50 个号只有 12~15 个可被选中，
 // 数据面仅覆盖 19/50）。所以 0 额度时把 CheckedAt 留 0，让 pool.HasQuota
 // 按「未知」放行；真没额度时上游会拒，失败的账号会被自动降权。
-func AllowanceFromEnroll(balance, granted, refreshAt string) *deepai.Allowance {
-	al := &deepai.Allowance{Enabled: true, Balance: balance, Granted: granted, RefreshAt: refreshAt}
+func AllowanceFromEnroll(balance, granted, refreshAt string) *model.Allowance {
+	al := &model.Allowance{Enabled: true, Balance: balance, Granted: granted, RefreshAt: refreshAt}
 	if !PositiveQuota(al) {
 		return al
 	}

@@ -13,7 +13,7 @@ dependencies.
 
 **[中文](README.md) / English**
 
-[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-675%20tests-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
+[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-683%20tests-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
 [![protocol](https://img.shields.io/badge/protocol-OpenAI%20%7C%20Anthropic-6b4fbb)](#3-endpoint-reference) [![docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Ask DeepWiki](https://img.shields.io/badge/Ask%20DeepWiki-blue.svg?labelColor=000000&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAACIUlEQVRYw+2XP2gUQRTGv7d3JhYWQawkIBaCVWzETos0gmAnVoKNTSoLK0E7EQQrC20sBVFBtLPQRgTBtBaKjYgIQUSxiJq7fT+LvCGPJZdNLt4dQj5Y3u7sznzfzLw/s9IO/icANiniCujEfWdsQgBLxAbsbraPZcmBfcAt4DNwKQsZNfEUsAB8YRV12LfA6ZHuedg7AO7ed/c+UBcbQhbiu+6wXIM6EnZWkszMJe2Ke0n6I2la0v51hFeSMLN6OwIK6jJwEBdUYb2MAxRSz6sY4geiahFgLe1Hwq6YWe3us8AN4FQQU4QM64SPY69Xyr43fADgNjAPXHb3peSsD4FDQ0VLEjAHvIhBPS6AHvA1bBO9JPAXcHFbIRtJ5yzwIQZ9CZwAusDJENIkLqsG8DpNyIZJwSUk9wLHgakcesC1JCCjiHm1kYDNOEjptCxpSVK/8f73OFLxPLAYM3oCzEX7MXf/lJbc/8kWpA4HgQdpYI9IWAbeh83whi84cHXL+58EPBoQhnmm94EzwE3gZ2p/Dhzdbhg+TaRr01x7ftb4/jBwFzjXrCvDpmLW9crVLNeR9CaapoGemb2TdCERW1tNaBNQ8jktwmozqwtpqRNtdWAjARYk39IS12ZWRX7vmJmA71nQZgi36gN7gCvAj5xc3P0jcH7kx7Ik5IC73wsh14GZsZySow5002l4Jr0b6+m4eSyvpAn8lEzsx2QHo8RfUrlN+uPq4ksAAAAASUVORK5CYII=)](https://deepwiki.com/2951461586/DeepAICode2API)
 
@@ -27,7 +27,7 @@ dependencies.
 | Account onboarding | Browser sign-in (Google / Apple / email+password), desktop credential import, manual API key; pool entry assigns a machine fingerprint and a proxy automatically |
 | Console | Single embedded page: accounts / keys / logs / stats / settings |
 | Security | Key auth, admin password, same-origin write protection, optional AES-256-GCM state-file encryption |
-| Regression suite | 675 top-level tests (+ 49 `t.Run` subtests) / 21.6k lines of tests; `go test -race` + gofmt / vet / reverse-dep boundary / 11-package coverage gate / build / vulncheck all green; covers 20 packages with tests (4 without standalone tests) plus front-end syntax and smoke checks (27) |
+| Regression suite | 683 top-level tests (+ 50 `t.Run` subtests) / 20.6k lines of tests; `go test -race` + gofmt / vet / reverse-dep boundary / 12-package coverage gate / build / vulncheck all green; covers 22 packages with tests (2 without standalone tests) plus front-end syntax and smoke checks (27) |
 
 ```text
 ┌──────────────┐  /v1/chat/completions   ┌────────────────┐   Api-Key + Theos headers   ┌─────────────────────────────┐
@@ -81,7 +81,7 @@ hands them to Pi (the coding agent).
 | Web search | `POST https://api.deepai.org/deepai_code/web_search` |
 | **Auth** | Header `Api-Key: <apiKey>` (not `Authorization`) |
 | Protocol header | `X-DeepAI-Code-Theos: 8` (billing-lane version; 7 across 0.3.41–0.3.50, **8 as of 0.3.52**). **The lane gate is server-side behavior**: on 2026-11-18 only 7 passed; on 2026-11-19 ≤7 passed; on 2026-11-25 7 / 8 passed; **the 2026-11-28 live recheck returned 426 for lane 7 and passed only lane 8** (`docs/recon.md` §3) |
-| Self-identification header | `X-DeepAI-Code-Proof` (new in 0.3.52, lane 8): computed by the bundled native helper `t3-resource-monitor --attest` (`{n,a,m,i,v}` for `/theos`, `{n,b}` for model calls, where `n` is the latest `/theos` `checkIn.nonce`, omitted when empty). Implemented in three `DEEPAI_PROOF` modes: `off` (default, omitted), `random` (32-hex protocol alignment), and `helper` (invokes `DEEPAI_PROOF_HELPER`, omitted on failure) |
+| Self-identification header | `X-DeepAI-Code-Proof` (new in 0.3.52, lane 8): computed by the bundled persistent native helper `t3-resource-monitor --attest` over JSONL (`{n,a,m,i,v}` for `/theos`, `{n,b}` for model calls, where `n` is the latest `/theos` `checkIn.nonce`, omitted when empty). Implemented in three `DEEPAI_PROOF` modes: `off` (default, omitted), `random` (32-hex protocol alignment), and `helper` (persistent worker pool invoking `DEEPAI_PROOF_HELPER`, 5s timeout with auto-respawn, omitted on failure) |
 | Process instance | `X-DeepAI-Code-Instance: <32-hex>` (randomized once per egress proxy and sent with every JSON request through that proxy; the desktop app does it once per process) |
 | Check-in | `/theos` responses carry `check_in:{nonce, seconds}`; the next `/theos` sends `X-DeepAI-Code-Check-In` plus `X-DeepAI-Code-Beacon: v=…;up=…;pi=0\|1` (`focus` is appended only when the focus state is known) |
 | **Machine fingerprint** | `X-DeepAI-Code-Machine: sha256(raw machine UUID)`, used for daily free Theos; metered models return `machine_required` when absent |
@@ -732,7 +732,7 @@ internal/sse/               pure SSE frame reader and writer
 internal/httpx/             pure HTTP helpers and middleware (JSON responses / error envelope / decode / gzip / ETag)
 internal/proxy/             proxy pool (parse / round-robin / masked labels / file loading / egress cooldown health)
 internal/credimport/        desktop credential import, manual API key, and registration account builders
-internal/deepai/            upstream client (protocol headers, proof attestation, check-in, SSE, /exchange/v2/, aliases.go)
+internal/deepai/            upstream client (client / lane / endpoints / oauth / checkin / proof / pkce / aliases)
 internal/registry/          model catalog resolution and aliases
 internal/pool/              pure account-selection policy (group round-robin / quota checks / cooldowns); no Store dep
 internal/accountview/       account list filtering, sorting, and pagination projection
@@ -740,8 +740,8 @@ internal/store/             state persistence (store_open / accounts / keys / mo
 internal/poolsvc/           pool runtime service (concurrency slots / probe dedupe / session stickiness / re-probe / warm-up)
 internal/guard/             security guards (per-key rate limiter, admin brute-force backoff, CORS / same-origin checks)
 internal/observe/           observability (in-process histograms, Prometheus /metrics exposition, access-log middleware)
-internal/respstate/         /v1/responses server-side history cache, checkpoint chain replay, effective windows & body cap
-internal/gateway/           protocol translation (Anthropic ⇄ Chat / Responses ⇄ Chat / usage parsing); zero HTTP deps
+internal/respstate/         /v1/responses server-side history cache & budgets (history / replay / truncate / budget)
+internal/gateway/           protocol translation (Anthropic ⇄ Chat / Responses ⇄ Chat / usage parsing); zero HTTP/deepai deps
 internal/server/            HTTP routes, streaming I/O, console admin APIs (assembly layer)
   ├─ server.go / request.go / upstream.go / upstream_policy.go / lane.go / shape.go / bodycap.go
   ├─ chat.go / anthropic.go / responses.go / responses_stream.go / stream.go / idle.go / extensions.go
@@ -753,6 +753,7 @@ internal/server/            HTTP routes, streaming I/O, console admin APIs (asse
        ├─ js/dom.js / dialog.js / ui.js / theme.js / theme-boot.js / pager.js / table.js / state.js / format.js / version.js / login.js
        ├─ js/i18n.js + js/i18n/ (core.js / dict-shell.js / dict-pages.js)
        └─ js/render/        four table/form render modules: accounts / keys / logs / settings
+scripts/                    CI gates, release/deploy helpers, bench & diagnostics (see scripts/README.md)
 ```
 
 Layering principles:

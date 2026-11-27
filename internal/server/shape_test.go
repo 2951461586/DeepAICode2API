@@ -26,9 +26,9 @@ func TestShapeCacheTTLAndLimit(t *testing.T) {
 		t.Fatal("标记后应命中")
 	}
 	// 过期：把到期时间拨到过去。
-	s.shapeMu.Lock()
-	s.shapeNeed[shapeCacheKey("k1")] = pastTime()
-	s.shapeMu.Unlock()
+	s.shape.mu.Lock()
+	s.shape.need[shapeCacheKey("k1")] = pastTime()
+	s.shape.mu.Unlock()
 	if s.shapeNeeded("k1") {
 		t.Fatal("过期条目不应命中")
 	}

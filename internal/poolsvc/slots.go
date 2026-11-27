@@ -4,7 +4,7 @@ import (
 	"io"
 	"sync"
 
-	"deepaicode2api/internal/deepai"
+	"deepaicode2api/internal/model"
 	"deepaicode2api/internal/pool"
 )
 
@@ -27,7 +27,7 @@ const MaxInFlightPerAccount = 2
 //
 // 实现要点：选号在 store 里一次读完（只拷贝被选中的那个），忙号通过纯谓词
 // 排除；Acquire 只处理「检查到占用」的窄竞态，失败就排除后重试。
-func (p *Service) Pick(group, prefer string) (*deepai.Account, bool, bool) {
+func (p *Service) Pick(group, prefer string) (*model.Account, bool, bool) {
 	return p.pickWith(group, prefer, nil, false)
 }
 
@@ -38,7 +38,7 @@ func (p *Service) Pick(group, prefer string) (*deepai.Account, bool, bool) {
 // 但号池只剩那一个可用号时仍然要用它 —— 宁可走一个已知慢的出口，
 // 也不要对外回 429（线上 2026-11-22：16 个号各绑一个住宅代理，
 // 经常同时有两三个出口在超时）。
-func (p *Service) PickAvoiding(group, prefer string, avoid func(*deepai.Account) bool) (*deepai.Account, bool, bool) {
+func (p *Service) PickAvoiding(group, prefer string, avoid func(*model.Account) bool) (*model.Account, bool, bool) {
 	return p.PickAvoidingFor(group, prefer, avoid, false)
 }
 
@@ -48,7 +48,7 @@ func (p *Service) PickAvoiding(group, prefer string, avoid func(*deepai.Account)
 // 付费模型（theosPerRequest > 0）必须走这条路：否则一个负余额账号仍会被
 // 选上（旧版本会“先选有额度的、都没有就全集兜底”），每个请求白撞一次
 // 上游 403 theos_exhausted。
-func (p *Service) PickAvoidingFor(group, prefer string, avoid func(*deepai.Account) bool, requireQuota bool) (*deepai.Account, bool, bool) {
+func (p *Service) PickAvoidingFor(group, prefer string, avoid func(*model.Account) bool, requireQuota bool) (*model.Account, bool, bool) {
 	if avoid != nil {
 		if a, ok, candidates := p.pickWith(group, prefer, avoid, requireQuota); ok || !candidates {
 			return a, ok, candidates
@@ -58,7 +58,7 @@ func (p *Service) PickAvoidingFor(group, prefer string, avoid func(*deepai.Accou
 }
 
 // pickWith 是 Pick 的实现体，avoid 非 nil 时额外排除一批账号。
-func (p *Service) pickWith(group, prefer string, avoid func(*deepai.Account) bool, requireQuota bool) (*deepai.Account, bool, bool) {
+func (p *Service) pickWith(group, prefer string, avoid func(*model.Account) bool, requireQuota bool) (*model.Account, bool, bool) {
 	if prefer != "" {
 		if a := p.store.PreferredAccount(prefer, group); a != nil && (avoid == nil || !avoid(a)) &&
 			(!requireQuota || pool.HasQuota(a)) && p.Acquire(a.ID) {
@@ -68,7 +68,7 @@ func (p *Service) pickWith(group, prefer string, avoid func(*deepai.Account) boo
 	// excluded 用切片而不是 map：重试只在「检查与占用撞车」时发生，通常 0~1 次，
 	// 切片比 map 少一次分配，而选号是每个请求一次的热路径。
 	var excluded []string
-	skip := func(a *deepai.Account) bool {
+	skip := func(a *model.Account) bool {
 		for _, id := range excluded {
 			if id == a.ID {
 				return true
@@ -140,7 +140,7 @@ func (p *Service) InFlight() int {
 // sleep(Retry-After) 再换号，最坏白等 30s，还把非流式预算（90s）吃掉。
 // 只做一次指针扫描 + map 查询，不复制整个号池。
 func (p *Service) HasFree() bool {
-	return p.store.AnySchedulable(func(a *deepai.Account) bool {
+	return p.store.AnySchedulable(func(a *model.Account) bool {
 		return !p.Busy(a.ID)
 	})
 }

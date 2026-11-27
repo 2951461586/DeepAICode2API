@@ -18,7 +18,9 @@ import (
 // MachineID 带 sync.Once，必须在任何 Client 构造前设置。
 func TestMain(m *testing.M) {
 	os.Setenv("DEEPAI_MACHINE_ID", "11111111-2222-3333-4444-555555555555")
-	os.Exit(m.Run())
+	code := m.Run()
+	cleanupProofTestHelpers()
+	os.Exit(code)
 }
 
 func mustErr(t *testing.T, status int, body string) *HTTPError {

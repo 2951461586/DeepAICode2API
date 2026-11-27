@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"deepaicode2api/internal/deepai"
@@ -87,28 +88,51 @@ type probeEntry struct {
 	at time.Time
 }
 
+// exitProber 缓存出口可用性预检结论并做在途去重（零值可用）。
+type exitProber struct {
+	mu       sync.Mutex
+	entries  map[string]probeEntry
+	inflight map[string]bool
+}
+
+// check 返回是否已知可用，以及是否需要由调用方拉起一次后台预检。
+func (p *exitProber) check(key string) (usable, startProbe bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, seen := p.entries[key]
+	fresh := seen && time.Since(e.at) < proxyProbeTTL
+	if !fresh && !p.inflight[key] {
+		if p.inflight == nil {
+			p.inflight = map[string]bool{}
+		}
+		p.inflight[key] = true
+		return false, true
+	}
+	return fresh && e.ok, false
+}
+
+func (p *exitProber) record(key string, ok bool) {
+	p.mu.Lock()
+	if p.entries == nil {
+		p.entries = map[string]probeEntry{}
+	}
+	p.entries[key] = probeEntry{ok: ok, at: time.Now()}
+	delete(p.inflight, key)
+	p.mu.Unlock()
+}
+
 // proxyUsable 报告账号的专属出口当前是否可用（带缓存与后台探测）。
 func (s *Server) proxyUsable(acct *deepai.Account) bool {
 	key := proxyKey(acct)
 	if key == "" {
 		return false
 	}
-	s.probeMu.Lock()
-	if s.probes == nil {
-		s.probes = map[string]probeEntry{}
-	}
-	e, seen := s.probes[key]
-	fresh := seen && time.Since(e.at) < proxyProbeTTL
-	if !fresh && !s.probeInflight[key] {
-		if s.probeInflight == nil {
-			s.probeInflight = map[string]bool{}
-		}
-		s.probeInflight[key] = true
+	usable, start := s.proxyProbe.check(key)
+	if start {
 		go s.probeProxy(key)
 	}
-	s.probeMu.Unlock()
 	// 未探测完 / 从未成功：沿用全局出口，避免把请求压到未验证的代理上。
-	return fresh && e.ok
+	return usable
 }
 
 // probeProxy 在后台跑一次出口预检并落缓存。
@@ -124,13 +148,7 @@ func (s *Server) probeProxy(key string) {
 	defer cancel()
 	err := s.probeExit(ctx, key)
 
-	s.probeMu.Lock()
-	if s.probes == nil {
-		s.probes = map[string]probeEntry{}
-	}
-	s.probes[key] = probeEntry{ok: err == nil, at: time.Now()}
-	delete(s.probeInflight, key)
-	s.probeMu.Unlock()
+	s.proxyProbe.record(key, err == nil)
 
 	if err != nil {
 		logx.Warn("出口代理探测失败（沿用全局出口）", "proxy", proxy.ProxyLabel(key), "target", target, "err", err.Error())

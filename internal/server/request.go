@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -214,11 +215,47 @@ func (s *Server) nextAccount(r *http.Request) *deepai.Account {
 	return s.Store.NextAccountGroup(s.requestGroup(r))
 }
 
+// proxyClientCache 按代理串复用上游客户端（零值可用，自带锁）。
+type proxyClientCache struct {
+	mu      sync.Mutex
+	clients map[string]*deepai.Client
+}
+
+func (p *proxyClientCache) getOrCreate(proxyRaw string, build func() *deepai.Client) *deepai.Client {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.clients == nil {
+		p.clients = map[string]*deepai.Client{}
+	}
+	if c, ok := p.clients[proxyRaw]; ok {
+		return c
+	}
+	c := build()
+	p.clients[proxyRaw] = c
+	return c
+}
+
+func (p *proxyClientCache) setLane(lane string) {
+	p.mu.Lock()
+	for _, c := range p.clients {
+		c.SetLane(lane)
+	}
+	p.mu.Unlock()
+}
+
+func (p *proxyClientCache) snapshot() []*deepai.Client {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]*deepai.Client, 0, len(p.clients))
+	for _, c := range p.clients {
+		out = append(out, c)
+	}
+	return out
+}
+
 // clientFor 返回账号绑定的上游客户端（按代理缓存）。
 //
-// 专属出口要先过一道可用性探测（proxyUsable）：代理串解析成功不等于能穿透，
-// 2026-11-22 线上就存在 16 个「从未真正生效」的住宅代理（缺 scheme 导致
-// 静默退回全局出口）。探测未过或未知时沿用全局客户端，行为与修复前一致。
+// 专属出口要先过一道可用性探测（proxyUsable）：探测未过或冷却中时沿用全局客户端。
 func (s *Server) clientFor(acct *deepai.Account) *deepai.Client {
 	if acct == nil || strings.TrimSpace(acct.Proxy) == "" {
 		return s.Up
@@ -228,22 +265,14 @@ func (s *Server) clientFor(acct *deepai.Account) *deepai.Client {
 	if !s.proxyUsable(acct) || s.proxyCooling(acct) {
 		return s.Up
 	}
-	s.proxyMu.Lock()
-	defer s.proxyMu.Unlock()
-	if s.proxyClients == nil {
-		s.proxyClients = map[string]*deepai.Client{}
-	}
-	if c, ok := s.proxyClients[acct.Proxy]; ok {
+	return s.proxyClients.getOrCreate(acct.Proxy, func() *deepai.Client {
+		c := deepai.NewClientWithProxy(acct.Proxy)
+		// 代理出口的客户端也要上报上游车道，否则走代理的账号探到的 lane_version 到不了控制台。
+		c.LaneHook = s.noteUpstreamLane
+		// 运行期可调项（车道 / 签到预算）由客户端拉取，不再逐项推送。
+		c.Runtime = s.runtimeConfig
 		return c
-	}
-	c := deepai.NewClientWithProxy(acct.Proxy)
-	// 代理出口的客户端也要上报上游车道，否则走代理的账号探到的 lane_version
-	// 就到不了控制台（s.Up 只覆盖直连）。
-	c.LaneHook = s.noteUpstreamLane
-	// 运行期可调项（车道 / 签到预算）由客户端拉取，这里不再逐项注入。
-	c.Runtime = s.runtimeConfig
-	s.proxyClients[acct.Proxy] = c
-	return c
+	})
 }
 
 // historyStats 统计本次请求回喂给上游的历史规模：消息条数与是否带系统提示。

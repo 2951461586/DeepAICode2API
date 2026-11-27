@@ -29,6 +29,7 @@ func (s *Server) Close(ctx context.Context) {
 	s.Pool.FlushSticky()
 
 	s.closeIdleConnections()
+	deepai.CloseProofHelpers()
 }
 
 // closeIdleConnections 关闭所有上游客户端（含各出口代理客户端）的空闲连接。
@@ -41,13 +42,7 @@ func (s *Server) closeIdleConnections() {
 	}
 	closeIdle(s.Up)
 
-	s.proxyMu.Lock()
-	clients := make([]*deepai.Client, 0, len(s.proxyClients))
-	for _, c := range s.proxyClients {
-		clients = append(clients, c)
-	}
-	s.proxyMu.Unlock()
-	for _, c := range clients {
+	for _, c := range s.proxyClients.snapshot() {
 		closeIdle(c)
 	}
 }

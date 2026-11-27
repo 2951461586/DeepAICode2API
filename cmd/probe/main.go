@@ -15,17 +15,18 @@ import (
 
 	"deepaicode2api/internal/credimport"
 	"deepaicode2api/internal/deepai"
+	"deepaicode2api/internal/model"
 	"deepaicode2api/internal/sse"
 )
 
 func main() {
 	var (
-		dir    = flag.String("dir", "", "DeepAI Code 数据目录（留空自动探测）")
-		key    = flag.String("key", "", "直接使用指定 API Key（留空读取桌面端凭据）")
-		model  = flag.String("model", "", "要测试的模型（留空使用目录默认）")
-		prompt = flag.String("prompt", "", "设置后执行一次对话测试")
-		stream = flag.Bool("stream", false, "对话测试是否使用流式")
-		usage  = flag.Bool("usage", false, "查询 Theos 配额与用量摘要")
+		dir       = flag.String("dir", "", "DeepAI Code 数据目录（留空自动探测）")
+		key       = flag.String("key", "", "直接使用指定 API Key（留空读取桌面端凭据）")
+		modelFlag = flag.String("model", "", "要测试的模型（留空使用目录默认）")
+		prompt    = flag.String("prompt", "", "设置后执行一次对话测试")
+		stream    = flag.Bool("stream", false, "对话测试是否使用流式")
+		usage     = flag.Bool("usage", false, "查询 Theos 配额与用量摘要")
 	)
 	flag.Parse()
 
@@ -52,13 +53,13 @@ func main() {
 		fmt.Println("模型目录拉取失败:", err)
 		os.Exit(1)
 	}
-	if *model == "" {
-		*model = def
+	if *modelFlag == "" {
+		*modelFlag = def
 	}
 	fmt.Printf("模型目录: %d 个，默认 %s\n", len(models), def)
 	for _, m := range models {
 		mark := " "
-		if m.ID == *model {
+		if m.ID == *modelFlag {
 			mark = "*"
 		}
 		api := m.API
@@ -91,14 +92,14 @@ func main() {
 	}
 
 	payload := map[string]any{
-		"model":    *model,
+		"model":    *modelFlag,
 		"stream":   *stream,
 		"messages": []any{map[string]any{"role": "user", "content": *prompt}},
 	}
 	body, _ := json.Marshal(payload)
-	path := deepai.PathChat
-	if m, ok := find(models, *model); ok && m.IsResponses() {
-		path = deepai.PathResponses
+	path := model.PathChat
+	if m, ok := find(models, *modelFlag); ok && m.IsResponses() {
+		path = model.PathResponses
 		fmt.Println("注意: 该模型使用 /responses 端点，probe 仅支持 chat 请求体")
 	}
 
@@ -133,7 +134,7 @@ func main() {
 	})
 }
 
-func resolveAccount(dir, key string) *deepai.Account {
+func resolveAccount(dir, key string) *model.Account {
 	if key != "" {
 		acct, err := credimport.AccountFromAPIKey(key, "", "probe", false)
 		if err != nil {
@@ -152,23 +153,23 @@ func resolveAccount(dir, key string) *deepai.Account {
 	return results[0].Account
 }
 
-func find(models []deepai.Model, id string) (deepai.Model, bool) {
+func find(models []model.Model, id string) (model.Model, bool) {
 	for _, m := range models {
 		if m.ID == id {
 			return m, true
 		}
 	}
-	return deepai.Model{}, false
+	return model.Model{}, false
 }
 
-func plan(m deepai.Model) string {
+func plan(m model.Model) string {
 	if m.Premier {
 		return "premier"
 	}
 	return "free"
 }
 
-func price(m deepai.Model) string {
+func price(m model.Model) string {
 	if m.TheosPerRequest == "" {
 		return "?"
 	}

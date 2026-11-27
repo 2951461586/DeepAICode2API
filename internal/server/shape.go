@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"sync"
 	"time"
 )
 
@@ -32,47 +33,57 @@ func shapeCacheKey(apiKey string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// shapeNeeded 报告该调用方最近是否被上游按形状拒绝过。
-func (s *Server) shapeNeeded(apiKey string) bool {
+// shapeMemory 记住哪些调用方近期触发过桌面端请求体形状拒绝（零值可用）。
+type shapeMemory struct {
+	mu   sync.Mutex
+	need map[string]time.Time
+}
+
+func (m *shapeMemory) needed(apiKey string) bool {
 	k := shapeCacheKey(apiKey)
 	if k == "" {
 		return false
 	}
-	s.shapeMu.Lock()
-	defer s.shapeMu.Unlock()
-	until, ok := s.shapeNeed[k]
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	until, ok := m.need[k]
 	if !ok {
 		return false
 	}
 	if time.Now().After(until) {
-		delete(s.shapeNeed, k)
+		delete(m.need, k)
 		return false
 	}
 	return true
 }
 
-// markShapeNeeded 记住「该调用方需要桌面端形状」。
-func (s *Server) markShapeNeeded(apiKey string) {
+func (m *shapeMemory) mark(apiKey string) {
 	k := shapeCacheKey(apiKey)
 	if k == "" {
 		return
 	}
-	s.shapeMu.Lock()
-	defer s.shapeMu.Unlock()
-	if s.shapeNeed == nil {
-		s.shapeNeed = map[string]time.Time{}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.need == nil {
+		m.need = map[string]time.Time{}
 	}
-	if len(s.shapeNeed) >= presetShapeMax {
+	if len(m.need) >= presetShapeMax {
 		// 简单清理：先删过期项；仍然超限就整体重建（宁可忘掉旧记忆）。
 		now := time.Now()
-		for key, until := range s.shapeNeed {
+		for key, until := range m.need {
 			if now.After(until) {
-				delete(s.shapeNeed, key)
+				delete(m.need, key)
 			}
 		}
-		if len(s.shapeNeed) >= presetShapeMax {
-			s.shapeNeed = map[string]time.Time{}
+		if len(m.need) >= presetShapeMax {
+			m.need = map[string]time.Time{}
 		}
 	}
-	s.shapeNeed[k] = time.Now().Add(presetShapeTTL)
+	m.need[k] = time.Now().Add(presetShapeTTL)
 }
+
+// shapeNeeded 报告该调用方最近是否被上游按形状拒绝过。
+func (s *Server) shapeNeeded(apiKey string) bool { return s.shape.needed(apiKey) }
+
+// markShapeNeeded 记住「该调用方需要桌面端形状」。
+func (s *Server) markShapeNeeded(apiKey string) { s.shape.mark(apiKey) }

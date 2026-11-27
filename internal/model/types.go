@@ -1,43 +1,8 @@
-// Package deepai 实现 DeepAI Code 桌面端上游服务的逆向复刻。
+// Package model 是上游协议的数据契约：领域类型（Account / Model / Allowance 等）与协议常量。
 //
-// 上游是 OpenAI 兼容的 HTTPS 接口：
-//
-//	POST https://api.deepai.org/deepai_code/chat/completions
-//	POST https://api.deepai.org/deepai_code/responses        （仅 openai-responses 模型）
-//	GET  https://api.deepai.org/deepai_code/models
-//	GET  https://api.deepai.org/deepai_code/theos
-//	POST https://api.deepai.org/deepai_code/web_search
-//	POST https://api.deepai.org/deepai_code/find_service
-//	GET  https://api.deepai.org/get_usage_summary
-//	POST https://api.deepai.org/speech_to_text
-//
-// 鉴权使用桌面端登录后写入的 API Key（`Api-Key` 头），并附带
-// `X-DeepAI-Code-Theos` 车道版本、`X-DeepAI-Code-Instance` 进程实例、
-// `X-DeepAI-Code-Machine` 机器指纹；`/theos` 还要带签到 nonce 与心跳。
-//
-// 不实现的两块上游能力（刻意为之，见 docs/recon.md）：
-//   - 托管主机控制面 `/deepai_code/connect/*`（设备注册 / 远程主机 / TLS 中继）：
-//     它靠 Ed25519 设备身份 + X25519 交换密钥做客户端认证，服务的是桌面端
-//     “把这台机器变成受管主机”的功能，与推理复刻无关；
-//   - 赞助位渲染（`/gravity-*`）：属于 UI 变现链路，网关没有渲染面。
-//
-// `/models` 与车道探测曾经**刻意不带任何凭据**（只看车道头 + 机器指纹）。
-// **2026-11-14 起失效**：不带 `Api-Key` 的 `/models` 一律 401 auth_required，
-// 带任意账号的 Key 才 200。所以这两条路径现在都要借一个账号的凭据
-// （见 `Client.FetchModels` / `DetectLane` 与 docs/recon.md §2）。
-// Package model 是上游协议的「数据契约」：领域类型 + 协议常量。
-//
-// 为什么单独成包：这些类型（Account / Model / Allowance / …）与常量（车道、
-// 路径、错误码）原先住在 internal/deepai，而 deepai 同时是**传输层**
-// （Client / HTTP / 代理 / 重试）。于是持久化层（store）、选号策略（pool）、
-// 模型目录（registry）为了用一个 Account 结构体，必须依赖整个上游客户端。
-// 拆开后依赖方向变成：
-//
-//	store / pool / registry / credimport / respstate → model（叶子）
-//	deepai（Client）→ model
-//	server / poolsvc → 两者都用
-//
-// 本包只依赖标准库，任何包都可以安全依赖它。
+// 本包只依赖 Go 标准库，作为全仓零内部依赖的叶子包供 store / pool / registry /
+// credimport / respstate / gateway / deepai / poolsvc / server 共用。
+// 完整逐版本逆向记录见 docs/recon.md 与 docs/changes.md。
 package model
 
 import (
@@ -47,178 +12,13 @@ import (
 
 // 上游协议常量。
 const (
-	// LaneVersion 是本网关对齐的 Theos 计费车道版本。
-	//
-	// 0.3.17 → 0.3.19 上游把车道从 2 提到 4；0.3.36（2026-11-13）提到 5；
-	// 0.3.37（2026-11-14）提到 6；0.3.41（2026-11-18）又提到 7：桌面端发
-	// `X-DeepAI-Code-Theos: 7`，`/theos` 也回 `lane_version: 7`。
-	//
-	// 车道门槛是**服务端行为，不是常数**，已观察到两种形态：
-	//
-	//   - 硬门槛（0.3.41 发布当天 2026-11-18 实测）：只有 7 通过，6 及以下 / 8
-	//     及以上全部 426 lane_version_unsupported；
-	//   - 放宽（2026-11-19 实测）：`/models`、`/theos` 的 2 / 4 / 5 / 6 / 7 全部 200，
-	//     8 仍 426；`/chat/completions` 的 5 / 6 / 7 也 200。`/theos` 无论请求发几
-	//     都回 `lane_version: 7`，即**服务端当前车道**，不是回显。
-	//
-	// 放宽形态带来的两个后果：
-	//   1. 发旧车道不会失败，所以「请求能跑通」不再证明车道是对的；
-	//   2. 车道探测（打 `/models`）再也分不出当前车道，也发现不了上游已抬到 8 ——
-	//      只能靠 `/theos` 的 lane_version，见 Client.LaneHook 与
-	//      internal/server 的 UpstreamLane / LaneDrift。
-	//
-	// 2026-11-20 复核 0.3.42、2026-11-21 复核 0.3.43、2026-11-22 复核 0.3.44 /
-	// 0.3.45、2026-11-23 复核 0.3.47（跳过 0.3.46 安装包，0.3.45 → 0.3.47 一次性
-	// 比对）、2026-11-24 复核 0.3.48 / 0.3.50：`DEEPAI_LANE_HEADERS` 仍是 `"7"`。
-	//
-	// **0.3.52（2026-11-25T00:50Z 发布）把车道抬到 8**：`DEEPAI_LANE_HEADERS`
-	// 变成 `{"X-DeepAI-Code-Theos": "8", "X-DeepAI-Code-Instance": …}`，
-	// 同一轮新增 `X-DeepAI-Code-Proof`（见 HeaderProof）。2026-11-25 实测门槛
-	// 回到「窗口」形态：`/models` / `/theos` 的 6 与 9 被拒（`This version of
-	// DeepAI Code is no longer supported.`），7 / 8 都 200，`/theos` 回
-	// `lane_version: 8` —— 即服务端当前车道是 8，7 仍可用但已是旧车道。
+	// LaneVersion 是本网关对齐的 Theos 计费车道版本（0.3.52 起为 8，0.3.41–0.3.50 为 7）。
+	// 服务端门槛会动态调整（2026-11-28 复测 7 已返 426，仅 8 通过），
+	// 与服务端当前车道的偏差通过 /theos 的 lane_version 观测（见 Client.LaneHook）。
 	LaneVersion = "8"
 
-	// AppVersion 是上游据以识别客户端版本的应用版本号（心跳 v= 字段）。
-	//
-	// 0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 逐项白盒核对。
-	// 0.3.37 → 0.3.41（2026-11-18 发布）的 `server.asar` 差异落在推理协议面上的
-	// **只有车道 6 → 7**：端点集合（推理 / 目录 / 配额 / 签到 / 搜索）与 5 个
-	// `X-DeepAI-Code-*` 头、实例号粒度、机器指纹、签到 / beacon 形态、聊天请求体
-	// 字段全部未变（pi 运行时仍 1.3.0）。其余差异都在协议面之外：登录失败诊断与
-	// 错误页、Sentry 用户上下文、历史备份 20 KB 截断与 `sessions/save_records`
-	// 增量快照、pi stderr 诊断、长会话压缩预算、Git Bash 探测（`T3CODE_GIT_CYGPATH`）。
-	// 只有心跳里的版本号需要跟上，否则 /theos 上自报的是旧客户端。
-	//
-	// 0.3.41 → 0.3.42（2026-11-19T07:44Z 发布）是**纯客户端版本号变更**：
-	// `src/deepai/*.ts` 全部零改动（`api.ts` / `DeepAIAccount.ts` / `machineId.ts` /
-	// `apiOrigin.ts` / `localTransport.ts` / `modelTransportPolicy.ts` /
-	// `historySnapshot.ts` 等），`DEEPAI_LANE_HEADERS` 仍是 `Theos: "7"`，端点集合、
-	// 聊天请求体、beacon 形态全未变；内置 pi 运行时仍是 `pi-ai 1.3.0` 且
-	// `openai-completions.js` 字节级一致。312 个 diff hunk 全落在客户端内部
-	// （agent 工具调用 / subagent、pi 进程退出码、日志目录、自更新能力、Git Bash
-	// 命令解析），不进 wire protocol。见 `docs/changes.md` §69。
-	//
-	// 0.3.42 → 0.3.43（2026-11-20T18:52Z 发布）同样**不动 wire protocol**：车道仍
-	// `"7"`，端点集合、5 个 `X-DeepAI-Code-*` 头、机器指纹、签到 / beacon 形态、
-	// 聊天请求体全部未变，pi 运行时仍 `pi-ai 1.3.0` 且 `openai-completions.js`
-	// 字节级一致。`src/deepai/*.ts` 真正动了的三处都在协议面之外：
-	// `api.ts` 新增 ToS 声明注释（禁止把请求头复制进其它客户端）+ 错误码助手；
-	// `DeepAIAccount.ts` 把模型目录缓存进 secret store、`/models` 前显式取机器号；
-	// `localTransport.ts` / `modelTransportPolicy.ts` 给本地回环错误体加 `code`。
-	// 其余 133 个变更模块是 orchestration / ACP provider / PR / source control /
-	// 终端与 Sentry 上报，对应 release notes「修复连接 DeepAI 云工作区与远程服务器」。
-	// 见 `docs/changes.md` §77。
-	//
-	// 0.3.43 → 0.3.44（2026-11-21T22:31Z 发布）依旧**只在协议面外动**：车道仍
-	// `"7"`，`/deepai_code/*` 端点集合、14 个 `X-*` 头字面量、机器指纹算法（含
-	// Linux 的 `parseLinuxMachineId`）、签到 / beacon 形态、聊天请求体全部逐字未变，
-	// 内置 pi 运行时仍 `pi-ai 1.3.0` 且 `openai-completions.js` sha256 一致。
-	// `binCli` 全量 diff 只有 13 hunk / +65 / −22，`//#region` 归属 1751 个模块里
-	// 9 个变，落在 `src/deepai/*` 的 3 个：`machineId.ts` 给 `execFile` 加启动失败
-	// 上报（算法不变）、`api.ts` 把错误码归到 Sentry 的 `error_codes` 标签、
-	// `DeepAIAccount.ts` 把 `/models` 超时 5s → 30s（慢网提速）并给目录落盘失败
-	// 加上报与回滚。见 `docs/changes.md` §78。
-	//
-	// 0.3.44 → 0.3.45（2026-11-22T04:13Z 发布）是「DeepAI Connect」功能轮：车道仍
-	// `"7"`，14 个 `X-*` 头字面量、`/deepai_code/*` 端点集合、机器指纹、签到 /
-	// beacon 形态、聊天请求体（`max_completion_tokens` / `store` 等）与
-	// `previous_response_id`（0 处）全部逐字未变。`binCli` 全量 diff 107 hunk /
-	// +769 / −152，`//#region` 归属 1756 个模块里 41 个变 + 4 个新增，全在协议面外：
-	// 新增 `managedConnection` / `shared/managed/*` / `src/deepai/managedHostAccount.ts`
-	// （把 Linux 服务器接进账号后由服务端 `host-account` 下发 `dch_` 短期令牌，
-	// **只在内存里**封装成 `apiKey` + `host{accountId,expiresAt}`，不落盘）；登录链路
-	// 加 PKCE（`code_challenge` / `code_verifier`）与 `/desktop_auth/exchange/` 的
-	// 可选 `connect_token`（`dc_…`）；新增上游端点 `/connect/{sessions,account-client}/`
-	// 与 `/sponsored/authorize`（后者用 `X-DeepAI-Code-*` 之外的常规 api key，服务
-	// 赞助卡片，不进推理链路）。凭据文件 `deepai-account.bin` 只多了可选字段
-	// `connect{token,expiresAt}` / `connectUnavailable`，`apiKey` 仍是必填明文 JSON。
-	// 见 `docs/changes.md` §80。
-	//
-	// 0.3.45 → 0.3.47（0.3.47 `releaseDate` 2026-11-23T04:38Z）同样**只在协议面外动**：
-	// 车道仍 `"7"`（`DEEPAI_LANE_HEADERS` 块 sha256 与 0.3.45 逐字节一致），14 个
-	// `X-*` 头字面量、`/deepai_code/*` 端点集合、`/chat/completions` 请求体
-	// （`max_completion_tokens` / `reasoning_effort` / `previous_response_id` 0 处）、
-	// 签到 / beacon 形态（`v=${version$2};up=…;pi=…;focus=…`）、机器指纹
-	// （`machineId.ts` 不在变更列表）全部未变；内置 pi 运行时仍 `pi-ai 1.3.0`，
-	// `dist/api/openai-completions.js` sha256 `4b3875e5…` 与 0.3.45 一致（真正的
-	// 请求体由它构造，字节级相同 = 请求体形状不可变）。
-	// `binCli` 全量 diff 42 hunk / +213 / −213，`//#region` 归属 1755 → 1757 个模块，
-	// 只有 15 个变 + 2 个新增（`packages/shared/src/startupFailure.ts`、
-	// `src/managed/userActivity.ts`），`/deepai_code/*` 里只有 `api.ts` /
-	// `DeepAIAccount.ts` 两个改动，且都在登录与上报侧：拒绝码白名单加
-	// `theos_insufficient` / `pro_required` / `rate_limit_exceeded`（只进 Sentry 的
-	// `error_codes` / `rejection` tag，**不上行**）、新增 `deepAIAccountRecovery()`
-	// 把拒绝码映射成 `sign_in` / `social_sign_in` / `verify_email` / `unavailable`
-	// 四种面向用户的恢复提示、`/theos` 被拒后置 `accountRecovery` 并据此**在客户端
-	// 侧跳过**额度刷新与推理请求（`ensureCheckedIn` 直接失败，不再打上游）。其余为
-	// 启动失败 / 存储错误的人话文案（`startupFailure.ts`、`persistence/Errors.ts`、
-	// `UserFacingErrors.ts`）、托管云工作区契约（`cloud-status/-create/-start`、
-	// `session_expires_at` 续期）与凭据写入串行化。见 `docs/changes.md` §84。
-	//
-	// 0.3.47 → 0.3.48（`releaseDate` 2026-11-23T07:36Z）**只在协议面外动**：车道仍
-	// `"7"`（`DEEPAI_LANE_HEADERS` 块 sha256 与 0.3.47 逐字节一致），5 个
-	// `X-DeepAI-Code-*` 头、`/deepai_code/*` 端点集合、签到 / beacon 形态
-	// （`v=${version$2};up=…;pi=…;focus=…`）、机器指纹、`/chat/completions` 请求体
-	// 全部未变；内置 pi 运行时仍 `pi-ai 1.3.0`，`dist/api/openai-completions.js`
-	// sha256 `4b3875e5…` 与 0.3.47 一致（真正的请求体由它构造，字节级相同 =
-	// 请求体形状不可变）。`binCli` 全量 diff **只有 4 hunk / +5 / −4**，`//#region`
-	// 归属 1757 → 1757 个模块（零增删），其中 3 处是 Sentry debugId /
-	// `sourceMappingURL` / chunk 名，唯一的语义改动是 `classifyStartupFailure()`
-	// 新增 `directory_permission`（`ServerDirectoryError:` 与 `EACCES/EPERM:mkdir`
-	// 同时命中时归类）。桌面端 `main.cjs` 补该分类的用户文案，并把本地环境 bearer
-	// token 改成「被拒即失效重取」（新增 `refreshBearerToken`，IPC payload
-	// `Void` → `UndefinedOr(String)`，preload 透传 `rejectedToken`）——对应
-	// release notes 的「启动时误要 pairing token」与「权限阻止启动时更清楚的恢复
-	// 指引」，都在本地鉴权 / IPC 侧。见 `docs/changes.md` §85。
-	//
-	// 0.3.48 → 0.3.50（`releaseDate` 2026-11-24T05:37Z）是 **agent 运行时迁移轮**：
-	// 客户端把内置 agent 从 `@earendil-works/pi-*` 迁到 `@deepseek-ai/dsh-*`
-	// （`dsh-llm-pi-ai` 里仍内置 pi-ai 1.3.0），`server.asar` 条目 15,514 → 26,602、
-	// `//#region` 模块 1757 → 1770。协议面复核结论：车道仍 `"7"`
-	// （`DEEPAI_LANE_HEADERS` 块逐字节一致）、5 个 `X-DeepAI-Code-*` 头、
-	// `/deepai_code/*` 端点集合（只多一个本地回环 `/v1/chat/completions` 归一化）、
-	// 签到 / beacon 形态、机器指纹（`machineId.ts` 区域 sha256 完全相同）、
-	// `/chat/completions` 请求体字段全部未变。两处需要登记的细节：
-	//   1. `pi-ai` 仍是 1.3.0，但 `openai-completions.js` 多了 5 行：把工具调用的
-	//      `extra_content` 原样回填（仅当上游下发过；正常请求不出现），请求体形状不变；
-	//   2. 客户端默认上游从 `https://api.deepai.org` 切到 `https://api2.deepai.org`
-	//      （`T3CODE_DEEPAI_API2=false` 可退回）。实测两者行为一致（车道 7 均 401、
-	//      8 均 426）；网关默认仍用 api.deepai.org，需要时用 `DEEPAI_API_ORIGIN` 切换。
-	// 另外新增 `REASONING_REPLAY_MODELS`（10 个模型）打开 pi-ai 的
-	// `requiresReasoningContentOnAssistantMessages`：assistant 历史缺 `reasoning_content`
-	// 时补空串。这是客户端构造历史的行为，网关只透传，不改请求语义。
-	// 模型目录 27 → 28（新增免费 `claude-haiku-5-5`，95k 上下文 / 64k 输出），
-	// 其余条目逐字段未变，默认模型仍 `glm-5.3-flash`。见 `docs/changes.md` §87。
-	//
-	// 0.3.50 → 0.3.52（`releaseDate` 2026-11-25T00:50:10Z）是**车道 7 → 8 + 源码级
-	// 自证轮**，首次真正动了推理请求头集合：
-	//   1. `DEEPAI_LANE_HEADERS` 的 Theos 从 `"7"` 抬到 `"8"`（实例号粒度不变）；
-	//   2. 新增 `X-DeepAI-Code-Proof`（`src/deepai/laneProof.ts`）：值来自随包原生
-	//      helper `resource-monitor --attest`（Rust `native/resource-monitor/src/
-	//      attest.rs`）用「本构建的密钥」算出的 24–64 位 hex。`/theos` 送签到证明
-	//      `{n:nonce,a:sha256(apiKey),m:machine,i:instance,v:version}`，模型调用送
-	//      请求标签 `{n:上次签到 nonce,b:sha256(body)}`；helper 缺失 / 5s 超时 / 输出
-	//      不合规时**省略该头**，请求照发。网关不实现该头（见 HeaderProof 注释）；
-	//   3. 协议面其余部分零变更：5 个头字面量不变（+Proof 共 6）、`/deepai_code/*`
-	//      端点集合不变、beacon 形态逐字节不变、`machineId.ts` 区域 sha256 完全相同、
-	//      请求体构造者 `openai-completions.js` 顶层副本 sha256 完全相同（`f0dd1d00…`）；
-	//   4. 其余 diff（593 块 / +1594 / −1262 段）落在本地编排面：Orchestrator v2、
-	//      ACP provider、DeepSeek harness 的 Node 版本探测、OpenCode runtime 校验、
-	//      历史同步失败重试、DeepAIPeerCollaboration 的 capability_denied 语义。
-	// 模型目录仍 28 条，逐字段未变。见 `docs/changes.md` §88。
-	//
-	// 0.3.50 → 0.3.53 也是**纯客户端轮**（release notes 只有「可靠性改进」一栏）：
-	// `server.asar` 与 0.3.52 逐块比对，wire protocol 零变更——`DEEPAI_LANE_HEADERS`
-	// 仍是 `{"X-DeepAI-Code-Theos": "8", "X-DeepAI-Code-Instance": …}`，6 个
-	// `X-DeepAI-Code-*` 头字面量、`--attest`（Proof 输入）、`deepAIBeacon`（含 `focus=`）、
-	// `laneProof`、`ensureCheckedIn`、`parseLinuxMachineId`、`REASONING_REPLAY_MODELS`、
-	// `code_challenge` / `desktop_auth/exchange`（PKCE）全部**逐字符相同**；
-	// `openai-completions.js` 顶层副本 sha256 仍是 `f0dd1d00…`，请求体字段集合未变
-	// （嵌套 pi-ai 副本 +739 B 只改了工具调用参数的流式解析）。客户端内置模型 id 串
-	// 116 个，增删均为 0。唯一新增的是非推理端点 `/deepai_code/connect/browser`
-	// （DeepAI Connect 的浏览器流程）。所以这版只需把心跳 `v=` 与 Proof 输入里的 `v`
-	// 跟到 0.3.53，见 `docs/changes.md` §99。
+	// AppVersion 是上游据以识别客户端版本的应用版本号（心跳 v= 与 Proof 签到证明 v 字段）。
+	// 0.3.53 与 0.3.52 的 wire protocol 逐项复核零变更（见 docs/changes.md §88 / §99）。
 	AppVersion = "0.3.53"
 
 	// DesktopUserAgent 是桌面端访问赞助位渲染代理（/gravity-display-proxy）时
@@ -245,15 +45,14 @@ const (
 	HeaderBeacon = "X-DeepAI-Code-Beacon"
 	// HeaderProof 是 0.3.52（车道 8）新增的自证头。
 	//
-	// 值由随包原生 helper `resource-monitor --attest` 用「本构建的密钥」算出
+	// 值由随包原生 helper `t3-resource-monitor --attest` 用「本构建的密钥」算出
 	// （24–64 位 hex），`/theos` 与模型调用各送一种请求给 helper：
-	//   - 签到证明：`{n:签到 nonce | "", a: sha256(apiKey), m: 机器指纹, i: 实例号, v: 版本}`
-	//   - 调用标签：`{n: 上次签到 nonce, b: sha256(请求体)}`
+	//   - 签到证明：`{n: 即将回传的 nonce | "", a: sha256(apiKey), m: 机器指纹, i: 实例号, v: 版本}`
+	//   - 调用标签：`{n: 最近一次 /theos 下发的 checkIn.nonce, b: sha256(请求体)}`（尚未拿到 nonce 时省略）
 	// 客户端在 helper 缺失 / 5s 超时 / 输出不合规时直接省略该头。
 	//
-	// **网关不实现、也不发送它**（没有密钥，也不应该从客户端抠密钥）：
-	// 2026-11-25 实测上游**不校验** —— 缺该头的 /models /theos /chat/completions
-	// 全 200，随手编的 64 位 hex 同样 200。仅登记头名，便于将来被强制时快速定位。
+	// 网关通过 DEEPAI_PROOF（off/random/helper）显式控制发送策略（见 internal/deepai/proof.go）；
+	// 2026-11-28 实测上游仍不校验（缺头 / 随机值 / 真 helper 均 200）。
 	HeaderProof = "X-DeepAI-Code-Proof"
 
 	// 上游错误码。

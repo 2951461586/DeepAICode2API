@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"deepaicode2api/internal/deepai"
@@ -29,44 +28,25 @@ type Server struct {
 	Login *loginSessions
 
 	// Pool 是号池的运行时状态（在途槽位 / 探测去重 / 会话粘性 / 入池代理）。
-	// 并发原语全部在 internal/poolsvc；server 只注入两件它不该知道的事：
-	// 按出口的客户端工厂（含代理缓存）与落盘入口。
 	Pool *poolsvc.Service
 
 	refreshMu    sync.Mutex
-	proxyMu      sync.Mutex
-	proxyClients map[string]*deepai.Client
+	proxyClients proxyClientCache
 
-	// proxyHealth 是出口代理的健康台账（连续失败 → 冷却），
-	// 调度时用来「先换出口、再换号」。进程内状态，重启即清空。
+	// proxyHealth 是出口代理的健康台账（连续失败 → 冷却）。
 	proxyHealth *proxy.Health
 
-	// warm 是后台签到预热的退避表（连续失败 → 2m…20m 不再预烘）。
-	// 只影响预热：热路径（推理前的 EnsureCheckIn）不受它约束。
-	// 进程内状态，重启即清空。
+	// proxyProbe 是出口可用性预检缓存（CONNECT + /theos 探测去重与 10m 缓存）。
+	proxyProbe exitProber
+
+	// warm 是后台签到预热的退避表（连续失败 → 2m…20m 不再预热）。
 	warm warmCooldown
 
-	// probeMu / probes / probeInflight 是出口可用性探测的缓存：
-	// 代理串解析成功后不能直接信它，先 CONNECT 到上游验一次。
-	probeMu       sync.Mutex
-	probes        map[string]probeEntry
-	probeInflight map[string]bool
-
-	// assignPool 是「分配代理」用的池：游标跨调用保留，配置（env / 文件 mtime）
-	// 变化时自动重载 —— 否则运维往 PROXY_POOL_FILE 追加新出口后必须重启网关。
+	// assignPool 是「分配代理」用的池：游标跨调用保留，配置变化时自动重载。
 	assignPool assignPoolCache
 
-	// laneMu / laneCheckedAt 是车道探测的节流：426 会成批出现，
-	// 没有冷却就会把一次车道升级变成一轮探测风暴。
-	laneMu        sync.Mutex
-	laneCheckedAt time.Time
-
-	// upstreamLane 是 /theos 回报的上游车道（0 = 尚未观测）。
-	//
-	// 2026-11-19 起上游对 ≤7 的车道全部放行，所以「车道探测命中」再也不能
-	// 说明当前车道是哪一个，也看不出上游是否已经抬到 8。/theos 的
-	// lane_version 是唯一信号，记下来给控制台 / 指标做升级提示。
-	upstreamLane atomic.Int64
+	// lane 管理车道探测冷却与 /theos 回报的上游车道观测。
+	lane laneTracker
 
 	// admissionWait 是「槽位全满」时的排队上限（测试可注入 0 立即 429）。
 	admissionWait time.Duration
@@ -84,31 +64,23 @@ type Server struct {
 	// Version 是构建版本（main 用 -ldflags 注入）；空值对外表现为 dev。
 	Version string
 
-	// versionMu / versionCache / versionAt 缓存「最新 release」的查询结果，
-	// 避免每次打开控制台都去打 GitHub（未认证请求有速率限制）。
-	// versionInFlight 非 nil 表示已有一个 goroutine 在查（并发请求等它的结果）。
-	versionMu       sync.Mutex
-	versionCache    *versionInfo
-	versionAt       time.Time
-	versionInFlight chan struct{}
+	// update 管理 GitHub 最新 release 的 6 小时缓存与并发合并查询。
+	update versionChecker
 
-	// shapeNeed 记忆「哪些调用方需要桌面端形状」（见 shape.go）。
-	shapeMu   sync.Mutex
-	shapeNeed map[string]time.Time
+	// shape 记忆「哪些调用方需要桌面端形状」（见 shape.go）。
+	shape shapeMemory
 
-	// history 是 /v1/responses 的伺服端對話歷史暫存（見 internal/respstate）。
-	// 讓 previous_response_id 在無狀態合成路徑上也能續接，而非回 400 造成失憶。
+	// history 是 /v1/responses 的服务端对话历史暂存（见 internal/respstate）。
 	history *respstate.Store
 }
 
 // New 构造服务。
 func New(st *store.Store) *Server {
 	s := &Server{
-		Store: st, Up: deepai.NewClient(), Login: newLoginSessions(),
-		proxyClients:  map[string]*deepai.Client{},
+		Store:         st,
+		Up:            deepai.NewClient(),
+		Login:         newLoginSessions(),
 		proxyHealth:   proxy.NewHealth(),
-		probes:        map[string]probeEntry{},
-		probeInflight: map[string]bool{},
 		admissionWait: admissionWait,
 		limiter:       guard.NewLimiter(),
 		adminGuard:    guard.NewAdminGuard(),

@@ -18,6 +18,7 @@ declare -A MIN=(
   [deepaicode2api/internal/gateway]=80
   [deepaicode2api/internal/guard]=75
   [deepaicode2api/internal/httpx]=75
+  [deepaicode2api/internal/logx]=80
   [deepaicode2api/internal/pool]=80
   [deepaicode2api/internal/poolsvc]=70
   [deepaicode2api/internal/proxy]=70

@@ -1,0 +1,37 @@
+# `scripts/` 脚本索引
+
+本目录包含 CI 门禁、发布部署以及压测排障三类脚本。所有路径保持稳定，供 `Makefile`、`.github/workflows/ci.yml`、`docs/performance.md` 与运维手册直接调用。
+
+---
+
+## 一、CI 与本地门禁
+
+| 脚本 | 运行环境 | 用途 | 常用命令 |
+| --- | --- | --- | --- |
+| `lint.sh` | POSIX `sh` + Go + Node | 与 CI 一致的本地静态门禁：gofmt、go vet、反向依赖架构边界检查、前端全部 JS 语法检查、控制台 DOM 冒烟；默认附带 `go test`，传 `--no-test` 只跑静态检查与前端冒烟 | `sh scripts/lint.sh` / `sh scripts/lint.sh --no-test` |
+| `coverage-gate.sh` | `bash` + Go | 按包检查最低单测覆盖率红线，防止重构搬移代码时遗漏测试 | `bash scripts/coverage-gate.sh` |
+| `console-smoke.mjs` | Node.js（零依赖） | 控制台前端 DOM 冒烟测试：校验全部 ES 模块导出、i18n 词典一致性与关键交互逻辑 | `node scripts/console-smoke.mjs` |
+| `race-shim.sh` | POSIX `sh`（Windows + scoop mingw） | 为只带 `ld.bfd.exe` 的 mingw runtime 补齐 `ld.exe`，使 Windows 下 `go test -race` 可用 | `sh scripts/race-shim.sh` |
+
+---
+
+## 二、发布与部署
+
+| 脚本 | 运行环境 | 用途 | 常用命令 |
+| --- | --- | --- | --- |
+| `release.sh` | POSIX `sh` + Go（可选 `gh`） | 校验 `vX.X.X` 版本格式、清理旧产物、交叉编译多平台二进制，按需通过 `gh` 发布 GitHub Release | `sh scripts/release.sh v0.1.32` / `sh scripts/release.sh v0.1.32 --publish` |
+| `deploy.sh` | POSIX `sh` + Docker | 单机构建 / 打不可变 tag / 启动容器 / 等待 `/healthz` 就绪；指定 `DEEPAI2API_IMAGE` 可直接回滚到旧镜像 | `sh scripts/deploy.sh v0.1.32` |
+| `deploy-workstation.sh` | POSIX `sh` + Docker | 线上工作站拉取 GHCR 多架构镜像并热切换容器（免二进制拷贝） | `sh scripts/deploy-workstation.sh <tag>` |
+
+---
+
+## 三、压测与排障工具
+
+| 脚本 | 运行环境 | 用途 | 常用命令 |
+| --- | --- | --- | --- |
+| `ab-arm.sh` | `bash` + Node | 启动状态副本网关 → 创建临时 Key → 调用 `ab-load.mjs` 压测 → 自动停服（见 `docs/performance.md` §14.5） | `CONC=28 TOTAL=56 bash scripts/ab-arm.sh ./bin/deepaicode2api` |
+| `ab-load.mjs` | Node.js | 固定并发压测脚本，输出单行 JSON 汇总（区分 200 / 429 容量拒绝 / 其它错误） | `BASE=http://127.0.0.1:10087 KEY=sk-... CONC=28 TOTAL=56 node scripts/ab-load.mjs` |
+| `cache-hit.mjs` | Node.js | 缓存命中率下钻分析：按模型 / 端点 / 小时 / 密钥拆解 `cached_tokens / prompt_tokens` | `ADMIN_PW=... node scripts/cache-hit.mjs` |
+| `prefix-churn.mjs` | Node.js | 前缀抖动体检：按 `affinity` 分组检查 `prefix` 指纹稳定性，区分客户端重写前缀与换号/TTL 过期 | `ADMIN_PW=... node scripts/prefix-churn.mjs` |
+| `measure-startup.py` | Python 3 | 测量进程启动到 `/health` 可服务的耗时（含上游不可达场景回归） | `python scripts/measure-startup.py <binary> <port> <dataPath>` |
+| `console-e2e.mjs` | Node.js + 无头 Chrome（CDP） | 驱动无头 Chrome 验证控制台真实交互（零 JS 异常、账号表渲染、菜单弹出、表头排序、`?lang=en` 切换） | `BASE=http://127.0.0.1:10087 ADMIN_PW=... node scripts/console-e2e.mjs` |

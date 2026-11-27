@@ -6,17 +6,13 @@ import (
 	"net/http"
 	"testing"
 
-	"deepaicode2api/internal/deepai"
+	"deepaicode2api/internal/model"
 )
 
-// mustErr 构造一个带指定状态码与响应体的上游错误。
-//
-// 这几个用例断言的是「网关在收到 400 形状拒绝后如何重写请求体」，
-// 所以既用到 gateway.ChatBodyFallback，也用到 deepai.HTTPError 的判定方法；
-// 测试专用地引入 deepai 不产生环（生产代码里 gateway 已不依赖 deepai）。
-func mustErr(t *testing.T, status int, body string) *deepai.HTTPError {
+// mustErr 构造一个带指定状态码与响应体的上游错误（直接依赖叶子包 model，不引入 deepai）。
+func mustErr(t *testing.T, status int, body string) *model.HTTPError {
 	t.Helper()
-	return &deepai.HTTPError{Op: "上游推理", Status: status, Body: []byte(body)}
+	return &model.HTTPError{Op: "上游推理", Status: status, Body: []byte(body)}
 }
 
 // TestEnsureSystemMessageAddsOnlyWhenMissing 固化「预置形状只补 system」。

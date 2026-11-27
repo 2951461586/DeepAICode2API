@@ -2,13 +2,17 @@ package deepai
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // TestProofConfigFromEnvModes 锁住三档模式的解析与降级。
@@ -161,25 +165,180 @@ func TestProofRandomSendsHex(t *testing.T) {
 	}
 }
 
-// writeHelper 写一个假的 resource-monitor：从 stdin 读 JSON，往 stdout 写 $out。
-//
-// 是 `/bin/sh` 脚本，只在 Unix 上可执行；helper 模式的端到端断言因此在 Windows
-// 跳过（CI 与线上都是 Linux，真正的覆盖在那里）。
+// --- 跨平台伪造 resource-monitor 二进制（Windows / Linux / macOS 均执行，零跳过） ---
+
+type fakeHelperConfig struct {
+	Mode      string `json:"mode"`       // loop | once | eof_no_nl | hang
+	Out       string `json:"out"`        // 每行答复内容
+	InputFile string `json:"input_file"` // 记录最近一次收到的请求行
+	PIDFile   string `json:"pid_file"`   // 每次进程启动追加一行 PID，用于验证常驻复用 / 重启
+}
+
+const fakeHelperSrc = `package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+)
+
+type cfg struct {
+	Mode      string ` + "`json:\"mode\"`" + `
+	Out       string ` + "`json:\"out\"`" + `
+	InputFile string ` + "`json:\"input_file\"`" + `
+	PIDFile   string ` + "`json:\"pid_file\"`" + `
+}
+
+func main() {
+	if len(os.Args) < 2 || os.Args[1] != "--attest" {
+		os.Exit(2)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(3)
+	}
+	raw, err := os.ReadFile(exe + ".cfg")
+	if err != nil {
+		os.Exit(4)
+	}
+	var c cfg
+	if err := json.Unmarshal(raw, &c); err != nil {
+		os.Exit(5)
+	}
+	if c.PIDFile != "" {
+		f, err := os.OpenFile(c.PIDFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err == nil {
+			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
+			_ = f.Close()
+		}
+	}
+	sc := bufio.NewScanner(os.Stdin)
+	for sc.Scan() {
+		line := sc.Text()
+		if c.InputFile != "" {
+			_ = os.WriteFile(c.InputFile, []byte(line), 0o600)
+		}
+		switch c.Mode {
+		case "hang":
+			time.Sleep(30 * time.Second)
+			return
+		case "eof_no_nl":
+			_, _ = os.Stdout.WriteString(c.Out)
+			return
+		case "once":
+			_, _ = fmt.Fprintln(os.Stdout, c.Out)
+			return
+		default:
+			_, _ = fmt.Fprintln(os.Stdout, c.Out)
+		}
+	}
+}
+`
+
+var (
+	fakeHelperOnce sync.Once
+	fakeHelperDir  string
+	fakeHelperBin  string
+	fakeHelperErr  error
+)
+
+func ensureFakeHelperBin(t *testing.T) string {
+	t.Helper()
+	fakeHelperOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "deepai-fake-proof-*")
+		if err != nil {
+			fakeHelperErr = err
+			return
+		}
+		fakeHelperDir = dir
+		srcPath := filepath.Join(dir, "main.go")
+		if err := os.WriteFile(srcPath, []byte(fakeHelperSrc), 0o600); err != nil {
+			fakeHelperErr = err
+			return
+		}
+		ext := ""
+		if runtime.GOOS == "windows" {
+			ext = ".exe"
+		}
+		binPath := filepath.Join(dir, "fake-helper"+ext)
+		cmd := exec.Command("go", "build", "-o", binPath, srcPath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fakeHelperErr = &HTTPError{Op: "compile fake helper", Body: out}
+			return
+		}
+		fakeHelperBin = binPath
+	})
+	if fakeHelperErr != nil {
+		t.Fatalf("编译测试 helper 失败: %v", fakeHelperErr)
+	}
+	return fakeHelperBin
+}
+
+func cleanupProofTestHelpers() {
+	CloseProofHelpers()
+	if fakeHelperDir != "" {
+		_ = os.RemoveAll(fakeHelperDir)
+	}
+}
+
+// writeHelperWithConfig 复制编译好的跨平台测试 helper 到独立临时目录，并写入配置。
+func writeHelperWithConfig(t *testing.T, mode, out string) (helperPath, inputFile, pidFile string) {
+	t.Helper()
+	base := ensureFakeHelperBin(t)
+	dir := t.TempDir()
+	// LIFO：确保先杀掉并回收子进程，t.TempDir 清理才不会在 Windows 上遇到文件占用。
+	t.Cleanup(CloseProofHelpers)
+
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	helperPath = filepath.Join(dir, "fake-helper"+ext)
+	data, err := os.ReadFile(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helperPath, data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inputFile = filepath.Join(dir, "input.json")
+	pidFile = filepath.Join(dir, "pids.txt")
+	cfgRaw, err := json.Marshal(fakeHelperConfig{
+		Mode:      mode,
+		Out:       out,
+		InputFile: inputFile,
+		PIDFile:   pidFile,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helperPath+".cfg", cfgRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return helperPath, inputFile, pidFile
+}
+
 func writeHelper(t *testing.T, out string) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("helper 是 Unix 脚本，Windows 上无法 exec；由 Linux CI 覆盖")
+	p, _, _ := writeHelperWithConfig(t, "loop", out)
+	return p
+}
+
+func readPIDLines(t *testing.T, pidFile string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("读取 PID 日志失败: %v", err)
 	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "input.json"), nil, 0o600); err != nil {
-		t.Fatal(err)
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if s := strings.TrimSpace(line); s != "" {
+			out = append(out, s)
+		}
 	}
-	script := filepath.Join(dir, "fake-helper")
-	body := "#!/bin/sh\ncat > " + filepath.Join(dir, "input.json") + "\nprintf '%s' '" + out + "'\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return script
+	return out
 }
 
 // TestProofHelperUsesOutput 验证 helper 模式：把最新签到 nonce 与请求体摘要喂给 helper、采用它的输出。
@@ -188,7 +347,7 @@ func TestProofHelperUsesOutput(t *testing.T) {
 		nonce1 = "11111111111111111111111111111111"
 		nonce2 = "22222222222222222222222222222222"
 	)
-	helper := writeHelper(t, "1383b80e3ea1b91f0dd76d74")
+	helper, inputFile, _ := writeHelperWithConfig(t, "loop", "1383b80e3ea1b91f0dd76d74")
 	theosCalls := 0
 	var got http.Header
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -223,7 +382,7 @@ func TestProofHelperUsesOutput(t *testing.T) {
 	}
 
 	// 输入必须是调用标签形态：{n=最新 nonce2, b=sha256(body)}。
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(helper), "input.json"))
+	raw, err := os.ReadFile(inputFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,6 +392,65 @@ func TestProofHelperUsesOutput(t *testing.T) {
 	}
 	if want := sha256Hex([]byte(`{"model":"x"}`)); !strings.Contains(text, `"b":"`+want+`"`) {
 		t.Fatalf("helper 输入里缺少 sha256(body) %s: %s", want, text)
+	}
+}
+
+// TestProofHelperReusesPersistentProcess 验证常驻 JSONL 子进程跨多次调用复用同一 PID，
+// 且 CloseProofHelpers 回收后下次调用会懒重启新进程。
+func TestProofHelperReusesPersistentProcess(t *testing.T) {
+	helper, _, pidFile := writeHelperWithConfig(t, "loop", "1383b80e3ea1b91f0dd76d74")
+	for i := 0; i < 3; i++ {
+		got := runProofHelper(helper, map[string]any{"n": "n1", "b": sha256Hex([]byte{byte(i)})})
+		if got != "1383b80e3ea1b91f0dd76d74" {
+			t.Fatalf("第 %d 次调用返回 %q", i+1, got)
+		}
+	}
+	pids := readPIDLines(t, pidFile)
+	if len(pids) != 1 {
+		t.Fatalf("常驻 helper 应只启动 1 次，实际启动 %d 次: %v", len(pids), pids)
+	}
+
+	// 关闭回收后再调一次：应懒启动新子进程。
+	CloseProofHelpers()
+	if got := runProofHelper(helper, map[string]any{"n": "n2", "b": "00"}); got != "1383b80e3ea1b91f0dd76d74" {
+		t.Fatalf("CloseProofHelpers 后懒重启返回 %q", got)
+	}
+	pids = readPIDLines(t, pidFile)
+	if len(pids) != 2 {
+		t.Fatalf("回收后再调用应累计启动 2 次，实际 %d 次: %v", len(pids), pids)
+	}
+}
+
+// TestProofHelperRespawnsAfterExit 验证 helper 退出（含一次性无换行输出）后自动重启且不丢单次调用。
+func TestProofHelperRespawnsAfterExit(t *testing.T) {
+	for _, mode := range []string{"once", "eof_no_nl"} {
+		t.Run(mode, func(t *testing.T) {
+			helper, _, pidFile := writeHelperWithConfig(t, mode, "abcdefabcdefabcdefabcdef")
+			if got := runProofHelper(helper, map[string]any{"n": "1"}); got != "abcdefabcdefabcdefabcdef" {
+				t.Fatalf("第 1 次调用 = %q", got)
+			}
+			if got := runProofHelper(helper, map[string]any{"n": "2"}); got != "abcdefabcdefabcdefabcdef" {
+				t.Fatalf("第 2 次调用（自动重启）= %q", got)
+			}
+			pids := readPIDLines(t, pidFile)
+			if len(pids) != 2 {
+				t.Fatalf("期望重启为 2 个进程，实际 %v", pids)
+			}
+		})
+	}
+}
+
+// TestProofHelperTimeoutKillsAndOmitsHeader 验证 helper 卡住超过超时预算时立即杀进程并省略头。
+func TestProofHelperTimeoutKillsAndOmitsHeader(t *testing.T) {
+	helper, _, _ := writeHelperWithConfig(t, "hang", "abcdefabcdefabcdefabcdef")
+	start := time.Now()
+	got := runProofHelperWithTimeout(helper, map[string]any{"n": "hang"}, 150*time.Millisecond)
+	elapsed := time.Since(start)
+	if got != "" {
+		t.Fatalf("超时应返回空串（省略头），实际 %q", got)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("超时杀进程耗时过长: %v", elapsed)
 	}
 }
 
@@ -273,7 +491,7 @@ func TestProofHelperFailuresOmitHeader(t *testing.T) {
 
 // TestProofOnCheckIn 验证 /theos 也带自证，且输入是签到证明形态。
 func TestProofOnCheckIn(t *testing.T) {
-	helper := writeHelper(t, "abcdefabcdefabcdefabcdef")
+	helper, inputFile, _ := writeHelperWithConfig(t, "loop", "abcdefabcdefabcdefabcdef")
 	var got http.Header
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
@@ -287,7 +505,7 @@ func TestProofOnCheckIn(t *testing.T) {
 	if v := got.Get(HeaderProof); v != "abcdefabcdefabcdefabcdef" {
 		t.Fatalf("%s = %q", HeaderProof, v)
 	}
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(helper), "input.json"))
+	raw, err := os.ReadFile(inputFile)
 	if err != nil {
 		t.Fatal(err)
 	}

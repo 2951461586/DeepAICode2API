@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"deepaicode2api/internal/httpx"
@@ -69,24 +70,27 @@ func (s *Server) handleAdminVersion(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, s.versionStatus(r.Context()))
 }
 
-// versionStatus 带缓存地查询最新 release。
-//
-// 缓存冷时并发请求会合并：只让一个 goroutine 真去查，其余等它的结果。否则同时
-// 打开多个控制台 / 多标签页刷新，会把「一个 8s 预算的 GitHub 请求」打成 N 个。
-func (s *Server) versionStatus(ctx context.Context) versionInfo {
-	current := s.currentVersion()
+// versionChecker 封装「最新 release」的 6 小时缓存与并发合并（零值可用）。
+type versionChecker struct {
+	mu       sync.Mutex
+	cache    *versionInfo
+	at       time.Time
+	inFlight chan struct{}
+}
 
+// query 带缓存与 singleflight 地查询最新 release。
+func (v *versionChecker) query(ctx context.Context, current string) versionInfo {
 	for {
-		s.versionMu.Lock()
-		if s.versionCache != nil && time.Since(s.versionAt) < updateCacheTTL {
-			cached := *s.versionCache
+		v.mu.Lock()
+		if v.cache != nil && time.Since(v.at) < updateCacheTTL {
+			cached := *v.cache
 			cached.Cached = true
 			cached.Current = current
-			s.versionMu.Unlock()
+			v.mu.Unlock()
 			return cached
 		}
-		if wait := s.versionInFlight; wait != nil {
-			s.versionMu.Unlock()
+		if wait := v.inFlight; wait != nil {
+			v.mu.Unlock()
 			select {
 			case <-wait:
 				continue // 结果已写进缓存，回到循环顶部直接读
@@ -95,26 +99,28 @@ func (s *Server) versionStatus(ctx context.Context) versionInfo {
 			}
 		}
 		done := make(chan struct{})
-		s.versionInFlight = done
-		s.versionMu.Unlock()
+		v.inFlight = done
+		v.mu.Unlock()
 
-		// 查询不能挂在「第一个打开控制台的人」的请求上下文上：他一关标签页，
-		// 在途的查询就被 abort，而失败结果会被缓存 6 小时——之后所有人都会看到
-		// 「无法检查更新」。剔除取消信号，预算由 fetchLatestRelease 的 updateTimeout 兜底。
-		info := s.queryLatestVersion(context.WithoutCancel(ctx), current)
-		// 失败也写缓存：否则离线环境下每次刷新控制台都要等 8s 超时。
-		s.storeVersionCache(info)
-
-		s.versionMu.Lock()
-		s.versionInFlight = nil
-		s.versionMu.Unlock()
+		// 剔除首个调用方的取消信号，避免关闭标签页把失败结果缓存 6 小时。
+		info := queryLatestVersion(context.WithoutCancel(ctx), current)
+		v.mu.Lock()
+		v.cache = &info
+		v.at = time.Now()
+		v.inFlight = nil
+		v.mu.Unlock()
 		close(done)
 		return info
 	}
 }
 
+// versionStatus 带缓存地查询最新 release。
+func (s *Server) versionStatus(ctx context.Context) versionInfo {
+	return s.update.query(ctx, s.currentVersion())
+}
+
 // queryLatestVersion 真正去打 GitHub（调用方已负责缓存与并发合并）。
-func (s *Server) queryLatestVersion(ctx context.Context, current string) versionInfo {
+func queryLatestVersion(ctx context.Context, current string) versionInfo {
 	info := versionInfo{Current: current}
 	// 开发构建（无 tag）不做比对：比出来永远是「有新版本」，只会制造噪音。
 	if current == "dev" {
@@ -132,13 +138,6 @@ func (s *Server) queryLatestVersion(ctx context.Context, current string) version
 	info.UpdateAvailable = versionNewer(latest.Tag, current)
 	logVersionCheck(info)
 	return info
-}
-
-func (s *Server) storeVersionCache(info versionInfo) {
-	s.versionMu.Lock()
-	s.versionCache = &info
-	s.versionAt = time.Now()
-	s.versionMu.Unlock()
 }
 
 // release 是 GitHub release 里用到的字段。

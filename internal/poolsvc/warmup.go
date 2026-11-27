@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"deepaicode2api/internal/deepai"
+	"deepaicode2api/internal/model"
 )
 
 const (
@@ -33,7 +33,7 @@ const (
 // 语义：只预热启用中的账号用到的出口（含「直连」这一档），同一出口只打一次；
 // 失败静默（预热是纯优化，不能影响启动）；返回成功的出口数。
 func (p *Service) WarmUp(ctx context.Context) int {
-	byEgress := map[string]*deepai.Account{}
+	byEgress := map[string]*model.Account{}
 	for _, a := range p.store.Accounts() {
 		if a == nil || !a.Enabled {
 			continue
@@ -70,6 +70,6 @@ func (p *Service) WarmUp(ctx context.Context) int {
 // 401 = 上游要 Key 而这个出口上的号没给（或 Key 失效）：DNS/TCP/TLS 与代理
 // CONNECT 都已经成功，预热的目的一样达到。5xx / 超时才是真的没通。
 func warmReachable(err error) bool {
-	var he *deepai.HTTPError
+	var he *model.HTTPError
 	return errors.As(err, &he) && he.Status == http.StatusUnauthorized
 }

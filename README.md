@@ -12,7 +12,7 @@
 
 **中文 / [English](README.en.md)**
 
-[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-675%20tests-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
+[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-683%20tests-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
 [![protocol](https://img.shields.io/badge/protocol-OpenAI%20%7C%20Anthropic-6b4fbb)](#三接口清单) [![docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Ask DeepWiki](https://img.shields.io/badge/Ask%20DeepWiki-blue.svg?labelColor=000000&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAACIUlEQVRYw+2XP2gUQRTGv7d3JhYWQawkIBaCVWzETos0gmAnVoKNTSoLK0E7EQQrC20sBVFBtLPQRgTBtBaKjYgIQUSxiJq7fT+LvCGPJZdNLt4dQj5Y3u7sznzfzLw/s9IO/icANiniCujEfWdsQgBLxAbsbraPZcmBfcAt4DNwKQsZNfEUsAB8YRV12LfA6ZHuedg7AO7ed/c+UBcbQhbiu+6wXIM6EnZWkszMJe2Ke0n6I2la0v51hFeSMLN6OwIK6jJwEBdUYb2MAxRSz6sY4geiahFgLe1Hwq6YWe3us8AN4FQQU4QM64SPY69Xyr43fADgNjAPXHb3peSsD4FDQ0VLEjAHvIhBPS6AHvA1bBO9JPAXcHFbIRtJ5yzwIQZ9CZwAusDJENIkLqsG8DpNyIZJwSUk9wLHgakcesC1JCCjiHm1kYDNOEjptCxpSVK/8f73OFLxPLAYM3oCzEX7MXf/lJbc/8kWpA4HgQdpYI9IWAbeh83whi84cHXL+58EPBoQhnmm94EzwE3gZ2p/Dhzdbhg+TaRr01x7ftb4/jBwFzjXrCvDpmLW9crVLNeR9CaapoGemb2TdCERW1tNaBNQ8jktwmozqwtpqRNtdWAjARYk39IS12ZWRX7vmJmA71nQZgi36gN7gCvAj5xc3P0jcH7kx7Ik5IC73wsh14GZsZySow5002l4Jr0b6+m4eSyvpAn8lEzsx2QHo8RfUrlN+uPq4ksAAAAASUVORK5CYII=)](https://deepwiki.com/2951461586/DeepAICode2API)
 
@@ -26,7 +26,7 @@
 | 账号接入 | 浏览器登录（Google / Apple / 邮箱密码）、桌面端凭据导入、手工 API Key；入池自动分配机器指纹与代理 |
 | 控制台 | 单页内嵌 UI：账号 / 密钥 / 日志 / 统计 / 设置 |
 | 安全 | 密钥鉴权、管理口令、同源写保护、状态文件 AES-256-GCM 可选加密 |
-| 可回归 | 675 个顶层用例（+ 49 处 `t.Run`）/ 21.6k 行测试，`go test -race` + gofmt / vet / 反向依赖门禁 / 11 个核心包覆盖率红线 / build / vulncheck 全绿，覆盖 20 个含测试的包（另 4 个无独立测试）+ 前端语法与冒烟（27 条） |
+| 可回归 | 683 个顶层用例（+ 50 处 `t.Run`）/ 20.6k 行测试，`go test -race` + gofmt / vet / 反向依赖门禁 / 12 个核心包覆盖率红线 / build / vulncheck 全绿，覆盖 22 个含测试的包（另 2 个无独立测试）+ 前端语法与冒烟（27 条） |
 
 ```text
 ┌──────────────┐  /v1/chat/completions   ┌────────────────┐   Api-Key + Theos 头   ┌─────────────────────────────┐
@@ -71,7 +71,7 @@ DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.
 | 联网搜索 | `POST https://api.deepai.org/deepai_code/web_search` |
 | **鉴权** | 请求头 `Api-Key: <apiKey>`（不是 `Authorization`） |
 | 协议头 | `X-DeepAI-Code-Theos: 8`（计费车道版本；0.3.41–0.3.50 为 7，**0.3.52 抬到 8**）。**车道门槛是服务端行为**：2026-11-18 只有 7 通过；2026-11-19 放宽为 ≤7 通过；2026-11-25 窗口为 7 / 8 通过；**2026-11-28 复测 7 已返 426，仅 8 通过**（`docs/recon.md` §3） |
-| 自证头 | `X-DeepAI-Code-Proof`（0.3.52 新增，车道 8）：值由随包原生 helper `t3-resource-monitor --attest` 用本构建密钥算出，`/theos` 送「签到证明」`{n,a,m,i,v}`、模型调用送「请求标签」`{n,b}`（`n` 取最近一次 `/theos` 返回的 `checkIn.nonce`，空 nonce 时省略该头）。网关按 `DEEPAI_PROOF` 三档实现：`off`（默认，不发）、`random`（32 位随机 hex，**只对齐协议面**）、`helper`（调用 `DEEPAI_PROOF_HELPER` 指向的真 helper，失败则省略该头） |
+| 自证头 | `X-DeepAI-Code-Proof`（0.3.52 新增，车道 8）：值由随包原生常驻 helper `t3-resource-monitor --attest`（JSONL 一行一答）用本构建密钥算出，`/theos` 送「签到证明」`{n,a,m,i,v}`、模型调用送「请求标签」`{n,b}`（`n` 取最近一次 `/theos` 返回的 `checkIn.nonce`，空 nonce 时省略该头）。网关按 `DEEPAI_PROOF` 三档实现：`off`（默认，不发）、`random`（32 位随机 hex，**只对齐协议面**）、`helper`（常驻进程池调用 `DEEPAI_PROOF_HELPER`，5s 超时/异常自动重启，失败则省略该头） |
 | 进程实例 | `X-DeepAI-Code-Instance: <32 位 hex>`（每个出口代理随机一次，随该代理的所有 JSON 请求发出；桌面端是每进程一次） |
 | 签到 | `/theos` 响应带 `check_in:{nonce, seconds}`；下次 `/theos` 回传 `X-DeepAI-Code-Check-In` 与 `X-DeepAI-Code-Beacon: v=…;up=…;pi=0\|1`（`focus` 只在焦点状态已知时才追加） |
 | **机器指纹** | `X-DeepAI-Code-Machine: sha256(原始机器 UUID)`，用于按天发放免费 Theos；计量模型缺失时回 `machine_required` |
@@ -693,7 +693,7 @@ internal/sse/               纯 SSE 帧读取与写出
 internal/httpx/             纯 HTTP 工具与中间件（JSON 响应 / 错误信封 / 解码 / gzip / ETag）
 internal/proxy/             代理池（解析 / 轮询 / 脱敏标签 / 文件读取 / 出口冷却健康表）
 internal/credimport/        桌面端凭据读取、手工 Key 与注册入池构造
-internal/deepai/            上游客户端（协议头、Proof 自证、签到、SSE、/exchange/v2/、aliases.go）
+internal/deepai/            上游客户端（client / lane / endpoints / oauth / checkin / proof / pkce / aliases）
 internal/registry/          模型目录解析与别名
 internal/pool/              纯选号策略（分组轮询 / 配额判定 / 冷却窗口），不依赖 Store
 internal/accountview/       账号列表过滤 / 排序 / 分页投影
@@ -701,8 +701,8 @@ internal/store/             状态持久化（store_open / accounts / keys / mod
 internal/poolsvc/           号池运行时服务（并发槽位 / 探测去重 / 会话粘性 / 额度复探 / 连接预热）
 internal/guard/             安全防护（按密钥限流、管理口令防爆破退避、CORS / 同源校验）
 internal/observe/           可观测性（进程内直方图、Prometheus /metrics 导出、访问日志中间件）
-internal/respstate/         /v1/responses 服务端历史暂存、检查点链式重放、有效窗口与字节闸门
-internal/gateway/           协议转换层（Anthropic ⇄ Chat / Responses ⇄ Chat / 用量解析），零 HTTP 依赖
+internal/respstate/         /v1/responses 服务端历史暂存与窗口预算（history / replay / truncate / budget）
+internal/gateway/           协议转换层（Anthropic ⇄ Chat / Responses ⇄ Chat / 用量解析），零 HTTP 与 deepai 依赖
 internal/server/            HTTP 路由、流式收发、控制台管理接口（装配层）
   ├─ server.go / request.go / upstream.go / upstream_policy.go / lane.go / shape.go / bodycap.go
   ├─ chat.go / anthropic.go / responses.go / responses_stream.go / stream.go / idle.go / extensions.go
@@ -714,6 +714,7 @@ internal/server/            HTTP 路由、流式收发、控制台管理接口�
        ├─ js/dom.js / dialog.js / ui.js / theme.js / theme-boot.js / pager.js / table.js / state.js / format.js / version.js / login.js
        ├─ js/i18n.js + js/i18n/（core.js / dict-shell.js / dict-pages.js）
        └─ js/render/        四个表格/表单渲染模块：accounts / keys / logs / settings
+scripts/                    CI 门禁 / 发布部署 / 压测排障脚本（详见 scripts/README.md）
 ```
 
 分层原则：
