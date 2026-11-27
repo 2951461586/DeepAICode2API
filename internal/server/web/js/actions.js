@@ -5,6 +5,7 @@
 
 import { api } from './api.js';
 import { toast } from './ui.js';
+import { t } from './i18n.js';
 
 // 由 app.js 在启动时注入（通常是 refresh）。
 //
@@ -17,17 +18,25 @@ export function setReload(fn) { if (typeof fn === "function") reload = fn; }
 export function accountOp(action, extra){
   var body = { action: action };
   if (extra) for (var k in extra) body[k] = extra[k];
-  return api("/admin/api/accounts", {method:"POST", body:body}).then(function(){
-    toast("操作成功", "ok");
+  return api("/admin/api/accounts", {method:"POST", body:body}).then(function(r){
+    if (r && typeof r.assigned === "number") {
+      toast(t("操作完成：已分配 {n} 个账号", { n: r.assigned }), "ok");
+    } else if (r && typeof r.cleared === "number") {
+      toast(t("操作完成：已清除 {n} 个账号代理", { n: r.cleared }), "ok");
+    } else if (r && typeof r.moved === "number") {
+      toast(t("操作完成：已迁移 {n} 个账号", { n: r.moved }), "ok");
+    } else {
+      toast(t("操作成功"), "ok");
+    }
     return reload();
-  }).catch(function(e){ toast("失败：" + e.message, "err"); });
+  }).catch(function(e){ toast(t("失败：{msg}", { msg: e.message }), "err"); });
 }
 
 export function keyOp(kind, key){
   return api("/admin/api/keys?" + kind + "=" + encodeURIComponent(key), {method:"DELETE"})
-    .then(function(){ toast("操作成功","ok"); return reload(); })
+    .then(function(){ toast(t("操作成功"), "ok"); return reload(); })
     .catch(function(e){
-      toast("失败：" + e.message, "err");
+      toast(t("失败：{msg}", { msg: e.message }), "err");
       // 404 = 这把密钥已经不在了（另一个标签页删过 / 引用已失效）。重拉一次让列表
       // 和真实状态对齐，而不是留一行怎么点都 404 的幽灵行。
       if (e && e.status === 404) return reload();
@@ -38,18 +47,18 @@ export function keyOp(kind, key){
 // 自己发请求（render/*.js 是纯绘制层，且拿不到注入的 reload）。
 export function keySetGroup(key, group){
   return api("/admin/api/keys", {method:"POST", body:{action:"set-group", key:key, group:group}})
-    .then(function(){ toast("操作成功", "ok"); return reload(); })
-    .catch(function(e){ toast("失败：" + e.message, "err"); });
+    .then(function(){ toast(t("操作成功"), "ok"); return reload(); })
+    .catch(function(e){ toast(t("失败：{msg}", { msg: e.message }), "err"); });
 }
 
 export function checkin(id){
   if (id) {
-    toast("正在查询上游配额…");
+    toast(t("正在查询上游配额…"));
     return api("/admin/api/checkin", {method:"POST", body:{id:id}}).then(function(r){
       return finishCheckin(r.probed || 0, r.results || []);
-    }).catch(function(e){ toast("查询失败：" + e.message, "err"); });
+    }).catch(function(e){ toast(t("查询失败：{msg}", { msg: e.message }), "err"); });
   }
-  toast("正在查询上游配额…");
+  toast(t("正在查询上游配额…"));
   var done = 0, bad = [], rounds = 0;
   function step(){
     rounds++;
@@ -61,12 +70,14 @@ export function checkin(id){
       return finishCheckin(done, bad);
     });
   }
-  return step().catch(function(e){ toast("查询失败：" + e.message, "err"); });
+  return step().catch(function(e){ toast(t("查询失败：{msg}", { msg: e.message }), "err"); });
 }
 
 export function finishCheckin(done, bad){
-  toast("配额刷新完成：" + done + " 个账号，失败 " + bad.length +
-    (bad.length ? "\n" + bad.slice(0, 5).map(function(x){ return x.name + ": " + x.err; }).join("\n") : ""),
+  var detail = bad.length
+    ? "\n" + bad.slice(0, 5).map(function(x){ return x.name + ": " + x.err; }).join("\n")
+    : "";
+  toast(t("配额刷新完成：{n} 个账号，失败 {f}", { n: done, f: bad.length }) + detail,
     bad.length ? "err" : "ok");
   return reload();
 }

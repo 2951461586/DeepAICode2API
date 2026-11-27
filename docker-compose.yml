@@ -1,4 +1,9 @@
-# 单机部署：上游没有预构建镜像，按本仓库源码构建。
+# 单机部署：支持两种镜像来源：
+#   - 预构建多架构镜像（推荐，.github/workflows/image.yml 按 tag 自动发布）：
+#     DEEPAI2API_IMAGE=ghcr.io/2951461586/deepaicode2api-gw:latest docker compose up -d --no-build
+#     （工作站线上换镜像也可用 scripts/deploy-workstation.sh）
+#   - 本地源码构建（未拉 GHCR 时兜底）：
+#     sh scripts/deploy.sh v0.1.31  或  VERSION=$(git describe --tags) docker compose up -d --build
 #
 # 配置分三层，别混：
 #   1) 机密（账号 / 口令 / 代理 / 机器指纹）放 `DEEPAI2API_ENV_FILE`，
@@ -6,12 +11,10 @@
 #   2) 本文件里的 `environment`：服务自身的固定契约（监听地址、数据路径）；
 #   3) 命令行 / `.env`：`VERSION`、`DEEPAI2API_IMAGE`、`DEEPAI2API_ADDR` 这类
 #      部署参数（compose 的变量插值只认 `.env`，与上面 1) 的 env_file 是两件事）。
-#
-# 部署与回滚统一走 scripts/deploy.sh（build → 不可变 tag → up → 健康检查）。
 services:
   deepaicode2api:
-    # 部署脚本会覆盖成带 tag 的不可变名（deepaicode2api:local-<日期>-<tag>-<sha>）；
-    # 回滚 = 把 DEEPAI2API_IMAGE 指回旧 tag 再 `docker compose up -d --no-build`。
+    # 线上部署可指向 GHCR 镜像（ghcr.io/2951461586/deepaicode2api-gw:<tag>）或
+    # scripts/deploy.sh 打出的不可变本地 tag；回滚只需指回旧 tag 再 `--no-build`。
     image: ${DEEPAI2API_IMAGE:-deepaicode2api:local}
     build:
       context: .

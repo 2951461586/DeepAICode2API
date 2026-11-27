@@ -5,6 +5,7 @@ import { t, translateDom } from '../i18n.js';
 import { fmtTime } from '../format.js';
 import { sortCopy, sortState } from '../table.js';
 import { keyOp, keySetGroup } from '../actions.js';
+import { confirmDialog, promptDialog } from '../dialog.js';
 
 export function keyMenu(k){
   var m = menuToggle("操作");
@@ -13,14 +14,26 @@ export function keyMenu(k){
     openMenu(m, [
       { label: k.enabled ? "停用" : "启用", fn: function(){ keyOp("toggle", k.key); } },
       { label: "改绑分组", fn: function(){
-        var g = prompt(t("密钥绑定的分组（留空=全部）"), k.group || "");
-        if (g === null) return;
-        // 列表里是脱敏 Key；服务端 resolveKeyRef 能认出掩码形式。
-        keySetGroup(k.key, String(g).trim());
+        promptDialog({
+          title: t("改绑分组"),
+          label: t("密钥绑定的分组（留空=全部）"),
+          value: k.group || "",
+          okText: t("保存")
+        }).then(function(g){
+          if (g === null) return;
+          // 列表里是脱敏 Key；服务端 resolveKeyRef 能认出掩码形式。
+          keySetGroup(k.key, String(g).trim());
+        });
       }},
       { sep: true },
       { label: "删除", danger: true, fn: function(){
-        if (confirm(t("确定删除该密钥？"))) keyOp("key", k.key);
+        confirmDialog({
+          title: t("删除密钥"),
+          message: t("确定删除该密钥？"),
+          danger: true
+        }).then(function(ok){
+          if (ok) keyOp("key", k.key);
+        });
       }}
     ]);
   });

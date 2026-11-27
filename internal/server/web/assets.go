@@ -143,7 +143,7 @@ func assetETag(name string, raw []byte) string {
 func ServeAsset(w http.ResponseWriter, r *http.Request, name string) {
 	raw, err := Read(name)
 	if err != nil {
-		http.NotFound(w, nil)
+		http.NotFound(w, r)
 		return
 	}
 	h := w.Header()

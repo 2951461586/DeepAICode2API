@@ -62,7 +62,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := s.Store.Settings()
-	total, ready := s.Store.AccountCounts()
+	pool := s.poolSnapshot()
 	snap := s.metrics.Snapshot()
 	byEndpoint := make(map[string]map[string]float64, len(snap.ByEndpoint))
 	for ep, hist := range snap.ByEndpoint {
@@ -76,13 +76,17 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"p95_ms":   observe.QuantileMs(snap.CheckIn, 0.95),
 	}
 	writeJSONCached(w, r, http.StatusOK, map[string]any{
-		"accounts":       total,
-		"ready":          ready,
+		"accounts":       pool.Total,
+		"ready":          pool.Ready,
+		"quota_fresh":    pool.QuotaFresh,
+		"quota_due":      pool.QuotaDue,
 		"keys":           safeKeyList(s.Store.Keys()),
 		"models":         registry.List(s.catalog(), settings.ModelAliases),
 		"default_model":  s.Store.DefaultModel(),
 		"models_updated": s.Store.ModelsUpdated(),
 		"machine_id":     shortMachine(s.Store.MachineID()),
+		"encrypted":      s.Store.MasterKeySet(),
+		"proof":          deepai.ProofConfigFromEnv().Mode,
 		"settings":       sanitizedSettings(settings),
 		"stats":          s.Store.Stats(),
 		"upstream":       s.Up.Origin,
@@ -175,27 +179,9 @@ func writeJSONCached(w http.ResponseWriter, r *http.Request, code int, v any) {
 	h := w.Header()
 	h.Set("ETag", etag)
 	h.Set("Cache-Control", "no-cache")
-	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+	if httpx.ETagMatches(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	httpx.WriteRawJSON(w, code, raw)
-}
-
-// etagMatches 判断 If-None-Match 里是否包含目标 ETag（支持逗号分隔与弱校验前缀）。
-func etagMatches(header, etag string) bool {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return false
-	}
-	if header == "*" {
-		return true
-	}
-	want := strings.TrimPrefix(etag, "W/")
-	for _, part := range strings.Split(header, ",") {
-		if strings.TrimPrefix(strings.TrimSpace(part), "W/") == want {
-			return true
-		}
-	}
-	return false
 }

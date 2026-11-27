@@ -6,24 +6,39 @@
 # 而 go test ./... 照样全绿 —— 覆盖率门禁是唯一能拦住这类「搬走代码、
 # 留下测试」的自动检查。
 #
-# 阈值只加在「有并发 / 有硬契约」的包上，不追求整体数字：
-#   - poolsvc：槽位、探测去重、粘性、入池、预热，全是锁与 goroutine；
-#   - httpx：gzip 协商与请求体上限是对外契约（且曾被 gzip 头坑过）。
+# 阈值覆盖全部核心业务与并发包，留 ~10–15% 合理缓冲防小改动误报，
+# 同时能立刻拦住「搬走代码、留下测试」或大段删测的退化。
 #
 # 用法：scripts/coverage-gate.sh   （CI 里在 go test 之后跑）
 set -euo pipefail
 
 # 包 → 最低覆盖率（整数百分比）
 declare -A MIN=(
+  [deepaicode2api/internal/deepai]=75
+  [deepaicode2api/internal/gateway]=80
+  [deepaicode2api/internal/guard]=75
+  [deepaicode2api/internal/httpx]=75
+  [deepaicode2api/internal/pool]=80
   [deepaicode2api/internal/poolsvc]=70
-  [deepaicode2api/internal/httpx]=60
+  [deepaicode2api/internal/proxy]=70
+  [deepaicode2api/internal/registry]=80
+  [deepaicode2api/internal/respstate]=70
+  [deepaicode2api/internal/server]=68
+  [deepaicode2api/internal/store]=70
 )
 
-out=$(go test -count=1 -cover ./internal/... 2>&1) || true
+set +e
+out=$(go test -count=1 -cover ./internal/... 2>&1)
+test_rc=$?
+set -e
 printf '%s\n' "$out" | grep -E '^(ok|FAIL|---)' || true
+if [ "$test_rc" -ne 0 ]; then
+  echo "::error::覆盖率门禁：go test 失败（exit $test_rc）"
+  exit "$test_rc"
+fi
 
 fail=0
-for pkg in "${!MIN[@]}"; do
+while IFS= read -r pkg; do
   pct=$(printf '%s\n' "$out" | awk -v p="$pkg" '
     $1=="ok" && $2==p {
       for (i = 1; i <= NF; i++) {
@@ -42,6 +57,6 @@ for pkg in "${!MIN[@]}"; do
   else
     echo "覆盖率门禁通过：$pkg = ${pct}%（阈值 ${want}%）"
   fi
-done
+done < <(printf '%s\n' "${!MIN[@]}" | sort)
 
 exit "$fail"

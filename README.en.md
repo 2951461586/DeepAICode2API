@@ -13,7 +13,7 @@ dependencies.
 
 **[中文](README.md) / English**
 
-[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-653%20cases-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
+[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-675%20tests-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
 [![protocol](https://img.shields.io/badge/protocol-OpenAI%20%7C%20Anthropic-6b4fbb)](#3-endpoint-reference) [![docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Ask DeepWiki](https://img.shields.io/badge/Ask%20DeepWiki-blue.svg?labelColor=000000&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAACIUlEQVRYw+2XP2gUQRTGv7d3JhYWQawkIBaCVWzETos0gmAnVoKNTSoLK0E7EQQrC20sBVFBtLPQRgTBtBaKjYgIQUSxiJq7fT+LvCGPJZdNLt4dQj5Y3u7sznzfzLw/s9IO/icANiniCujEfWdsQgBLxAbsbraPZcmBfcAt4DNwKQsZNfEUsAB8YRV12LfA6ZHuedg7AO7ed/c+UBcbQhbiu+6wXIM6EnZWkszMJe2Ke0n6I2la0v51hFeSMLN6OwIK6jJwEBdUYb2MAxRSz6sY4geiahFgLe1Hwq6YWe3us8AN4FQQU4QM64SPY69Xyr43fADgNjAPXHb3peSsD4FDQ0VLEjAHvIhBPS6AHvA1bBO9JPAXcHFbIRtJ5yzwIQZ9CZwAusDJENIkLqsG8DpNyIZJwSUk9wLHgakcesC1JCCjiHm1kYDNOEjptCxpSVK/8f73OFLxPLAYM3oCzEX7MXf/lJbc/8kWpA4HgQdpYI9IWAbeh83whi84cHXL+58EPBoQhnmm94EzwE3gZ2p/Dhzdbhg+TaRr01x7ftb4/jBwFzjXrCvDpmLW9crVLNeR9CaapoGemb2TdCERW1tNaBNQ8jktwmozqwtpqRNtdWAjARYk39IS12ZWRX7vmJmA71nQZgi36gN7gCvAj5xc3P0jcH7kx7Ik5IC73wsh14GZsZySow5002l4Jr0b6+m4eSyvpAn8lEzsx2QHo8RfUrlN+uPq4ksAAAAASUVORK5CYII=)](https://deepwiki.com/2951461586/DeepAICode2API)
 
@@ -27,7 +27,7 @@ dependencies.
 | Account onboarding | Browser sign-in (Google / Apple / email+password), desktop credential import, manual API key; pool entry assigns a machine fingerprint and a proxy automatically |
 | Console | Single embedded page: accounts / keys / logs / stats / settings |
 | Security | Key auth, admin password, same-origin write protection, optional AES-256-GCM state-file encryption |
-| Regression suite | 616 cases (468 top-level + 148 subtests) / 14.7k lines of tests; `go test -race` + gofmt / vet / build / vulncheck all green; CI covers 10 packages with tests (5 more have none) plus front-end syntax and smoke checks (23) |
+| Regression suite | 675 top-level tests (+ 49 `t.Run` subtests) / 21.6k lines of tests; `go test -race` + gofmt / vet / reverse-dep boundary / 11-package coverage gate / build / vulncheck all green; covers 20 packages with tests (4 without standalone tests) plus front-end syntax and smoke checks (27) |
 
 ```text
 ┌──────────────┐  /v1/chat/completions   ┌────────────────┐   Api-Key + Theos headers   ┌─────────────────────────────┐
@@ -45,15 +45,15 @@ dependencies.
 
 ## 1. Reverse-engineering findings
 
-DeepAI Code is an **Electron + local t3code server** architecture (app version **0.3.52**,
+DeepAI Code is an **Electron + local t3code server** architecture (app version **0.3.53**,
 lane 8). Comparing the wire protocol item by item across
-0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52:
+0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53:
 **0.3.41 bumped the lane (6 → 7); 0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 changed nothing on the
 protocol surface (lane stays 7); the 0.3.50 agent-runtime migration (pi → dsh) touched none of the
-request headers / fingerprints / check-in / inference endpoints / request-body fields; and 0.3.52
-bumped the lane again (7 → 8) and added one self-identification header, `X-DeepAI-Code-Proof` —
-beyond that the header set, fingerprints, check-in shape, inference endpoints and request body are
-byte-identical**.
+request headers / fingerprints / check-in / inference endpoints / request-body fields; 0.3.52
+bumped the lane again (7 → 8) and added one self-identification header, `X-DeepAI-Code-Proof`; and
+0.3.53 is a client-reliability round with zero wire-protocol changes (lane stays 8, all 6 headers,
+proof inputs, beacon, PKCE, machine fingerprint and request body are byte-identical)**.
 The DeepAI Connect features added in 0.3.45 (`/connect/*`, `/sponsored/authorize`, PKCE sign-in),
 the 0.3.47 sign-in guidance / recovery hints / startup & storage error copy, the 0.3.48 startup
 pairing-token fix plus directory-permission recovery copy, the 0.3.50 hosted DeepSeek / OpenCode
@@ -80,15 +80,15 @@ hands them to Pi (the coding agent).
 | Speech-to-text | `POST https://api.deepai.org/speech_to_text` (field `voiceRecording`) |
 | Web search | `POST https://api.deepai.org/deepai_code/web_search` |
 | **Auth** | Header `Api-Key: <apiKey>` (not `Authorization`) |
-| Protocol header | `X-DeepAI-Code-Theos: 8` (billing-lane version; 7 across 0.3.41–0.3.50, **8 as of 0.3.52**). **The lane gate is server-side behavior**: on 2026-11-18 (the day 0.3.41 shipped) only 7 passed; a 2026-11-19 recheck showed ≤7 all pass and 8+ returns 426; **the 2026-11-25 recheck found a window: 7 / 8 pass, 6 and 9 are refused** (`docs/recon.md` §3) |
-| Self-identification header | `X-DeepAI-Code-Proof` (new in 0.3.52, lane 8): the value is produced by the bundled native helper `resource-monitor --attest` with this build's key — a check-in proof for `/theos` and a call tag for model calls. **The gateway does not implement it**: the 2026-11-25 recheck showed upstream does not validate it (missing or made-up hex both return 200) |
+| Protocol header | `X-DeepAI-Code-Theos: 8` (billing-lane version; 7 across 0.3.41–0.3.50, **8 as of 0.3.52**). **The lane gate is server-side behavior**: on 2026-11-18 only 7 passed; on 2026-11-19 ≤7 passed; on 2026-11-25 7 / 8 passed; **the 2026-11-28 live recheck returned 426 for lane 7 and passed only lane 8** (`docs/recon.md` §3) |
+| Self-identification header | `X-DeepAI-Code-Proof` (new in 0.3.52, lane 8): computed by the bundled native helper `t3-resource-monitor --attest` (`{n,a,m,i,v}` for `/theos`, `{n,b}` for model calls, where `n` is the latest `/theos` `checkIn.nonce`, omitted when empty). Implemented in three `DEEPAI_PROOF` modes: `off` (default, omitted), `random` (32-hex protocol alignment), and `helper` (invokes `DEEPAI_PROOF_HELPER`, omitted on failure) |
 | Process instance | `X-DeepAI-Code-Instance: <32-hex>` (randomized once per egress proxy and sent with every JSON request through that proxy; the desktop app does it once per process) |
 | Check-in | `/theos` responses carry `check_in:{nonce, seconds}`; the next `/theos` sends `X-DeepAI-Code-Check-In` plus `X-DeepAI-Code-Beacon: v=…;up=…;pi=0\|1` (`focus` is appended only when the focus state is known) |
 | **Machine fingerprint** | `X-DeepAI-Code-Machine: sha256(raw machine UUID)`, used for daily free Theos; metered models return `machine_required` when absent |
 | Session stickiness | `X-Session-Affinity` (the body's `prompt_cache_key` is also used upstream); the gateway additionally binds it to a specific account so one conversation's prefix cache stays on the same account (see §10) |
 | Capacity rejection | `409 {"error":{"code":"session_busy"}}` + `Retry-After` |
 | Account policy | `403 social_login_required`: a temporary 0.3.19 restriction, lifted as of the 2026-11-09 recheck; the gateway still treats it as a terminal `blocked` state (see `docs/recon.md` §4.1) |
-| Browser sign-in | `GET /deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256` → local `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/` (body carries `code_verifier`). PKCE matches the 0.3.45 desktop app; `DEEPAI2API_LOGIN_PKCE=0` reverts to the old shape |
+| Browser sign-in | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256` (`SignInURL` pins `api.deepai.org`) → local `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/` (with `code_verifier`, automatic 404 fallback to `/exchange/`, and 409/5xx retry backoff). PKCE matches desktop 0.3.45–0.3.53; `DEEPAI2API_LOGIN_PKCE=0` reverts to the old shape |
 
 ### 1.2 Upstream is already OpenAI-compatible
 
@@ -138,7 +138,7 @@ max output / prices / `default: glm-5.3-flash`), with no removals or price chang
 (The 2026-11-20 recheck was zero-diff vs. the 11-18 snapshot. Compared with the 2026-11-14 snapshot,
 the **model set, names, and prices were unchanged**; only
 `glyph-cluster`'s `contextWindow` moved from 320,000 to 256,000. The older `crouton-alpha` is
-offline; `gpt-oss-120b` is filtered out by the client and is not shown by the gateway. The
+offline; `FetchModels` passes through whatever upstream returns without hardcoded model filtering. The
 2026-11-14 round added 6 vs. 11-13 with no removals: `muse-ember` (free), `kimi-k3.1-pro`,
 `gpt-6.1-terra`, `gemini-4-hydrogen`, `gemini-4-carbon`, `claude-sonnet-5-5`.)
 
@@ -483,14 +483,17 @@ Other environment variables:
 | Variable | Description |
 | --- | --- |
 | `DEEPAI_API_KEY` | Add one upstream account directly (optional) |
+| `DEEPAI_API_KEY_NAME` | Optional display name for the account added via `DEEPAI_API_KEY` |
 | `DEEPAI_MACHINE_ID` | Override the raw machine-fingerprint UUID (required in containers) |
 | `DEEPAI2API_MASTER_KEY` | State-file encryption master key (64-hex / base64, 32 bytes); empty means plaintext; putting it in `.env` is enough, it is loaded at startup |
 | `DEEPAI_API_ORIGIN` | Override the upstream origin (self-hosted testing) |
+| `DEEPAI_PROOF` | `X-DeepAI-Code-Proof` mode: `off` (default) / `random` (32-hex protocol alignment) / `helper` (invoke real helper binary) |
+| `DEEPAI_PROOF_HELPER` | Absolute path to `t3-resource-monitor` for `DEEPAI_PROOF=helper` (header omitted if missing, timed out, or malformed) |
 | `DEEPAI2API_ADMIN_PASSWORD` | Admin password (console / admin API) |
-| `PROXY_POOL` | Inference proxy pool (comma- or newline-separated full URLs; assigned round-robin per account at pool entry) |
+| `PROXY_POOL` | Inference proxy pool (comma- or newline-separated full URLs; assigned round-robin per account at pool entry; legacy alias `DEEPAI_REGISTER_PROXY_POOL` still accepted) |
 | `PROXY_POOL_FILE` | Proxy-pool file (one per line) |
 | `DEEPAI2API_ENV_FILE` | Path to `.env` |
-| `DEEPAI2API_LOGIN_PKCE` | Whether browser sign-in uses PKCE (default `true`, matching desktop 0.3.52); `0` reverts to the old `state`+`port`-only shape |
+| `DEEPAI2API_LOGIN_PKCE` | Whether browser sign-in uses PKCE (default `true`, matching desktop 0.3.53); `0` reverts to the old `state`+`port`-only shape |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` server-side history TTL in hours (default `24`) |
 | `DEEPAI2API_HISTORY_MAX_ENTRIES` | Maximum turns in the `/v1/responses` server-side history cache (default `500`) |
 | `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | Global override for the replayed effective context ceiling (highest priority; default is the per-model table above; `0`/negative disables) |
@@ -716,81 +719,63 @@ Secure defaults:
 
 ```text
 main.go                     wiring: flags → storage → routes → signals (no business logic)
-tasks.go                    background tasks: persistence / catalog refresh / quota guardian + import and seal commands
+tasks.go                    background tasks: persistence / catalog refresh / quota guardian / check-in warming + import and seal commands
 env.go                      flag and environment parsing (defaults centralized; see §5)
-cmd/probe/                  diagnostic tool
-internal/deepai/            upstream client (protocol, SSE, machine fingerprint, credential import)
+cmd/probe/                  diagnostic tool (validate credentials, catalog, quota, and one-shot inference)
+internal/model/             core domain models and protocol constants (Account / Model / Allowance / lane & error codes)
+internal/configenv/         unified env parsing helpers (Or / Int / PositiveInt / Bool)
 internal/envfile/           .env loading (effective at startup)
-internal/registry/          model catalog resolution and aliases
-internal/store/             state persistence + account-pool scheduling (≤400 lines per file after the split)
-  ├─ store_open.go         Open / Save / snapshots / atomic writes
-  ├─ store_accounts.go     account CRUD / paging / scheduling entry points
-  ├─ store_keys.go         gateway keys
-  ├─ store_models.go       model catalog / machine fingerprints / settings
-  ├─ store_telemetry.go    stats and log queries
-  ├─ reseal.go             -seal: seal existing plaintext (including historical logs)
-  └─ state_seal.go         AES-256-GCM envelope / key fingerprint
-internal/proxy/             proxy pool (round-robin / masked labels / file loading)
-internal/pool/              account-selection policy (group round-robin / quota decision / cooldown window); testable without Store
-internal/parallel/          bounded concurrent fan-out (concurrency cap / ctx cancel / index-ordered write-back)
-internal/retry/             backoff retry (thresholds / jitter / non-retryable classification)
+internal/jsonx/             lenient JSON accessors
+internal/logx/              redirects stdlib log output to JSONL (`slog`)
+internal/machine/           cross-platform machine fingerprint collection (SMBIOS / MachineGuid / IOPlatformUUID)
+internal/sse/               pure SSE frame reader and writer
 internal/httpx/             pure HTTP helpers and middleware (JSON responses / error envelope / decode / gzip / ETag)
-internal/gateway/           protocol translation: field mapping + usage parsing; no HTTP / store / pool deps
-  ├─ anthropic_types.go    Anthropic request model (Messages / tools)
-  ├─ anthropic_translate.go Anthropic ⇄ Chat bidirectional field mapping
-  ├─ anthropic_stream.go   streaming content-block manager (thinking / text / tool_use)
-  ├─ responses_translate.go Responses ⇄ Chat field mapping
-  └─ usage.go              Usage + upstream usage parsing + lenient JSON accessors
-internal/server/            HTTP routes, streaming I/O, console (assembly layer)
-  ├─ chat.go                OpenAI Chat Completions (passthrough + normalization)
-  ├─ anthropic.go           Anthropic Messages entry
-  ├─ responses.go           Responses API entry (passthrough / Chat synthesis)
-  ├─ responses_stream.go    Responses stream event generator (writes sseWriter, hence stays in this package)
-  ├─ upstream.go            openModel: account selection / slot acquisition / failover / error classification
-  ├─ accounts.go            account slots, concurrency caps, admission queueing
-  ├─ models.go              model catalog resolution and alias fallback
-  ├─ sse.go                SSE writing and [DONE]
-  ├─ reqlog.go              per-request instrumentation and stats persistence
-  ├─ probe.go               quota probes (on-demand / guardian / batched checkin)
-  ├─ extensions.go          quota, usage, search, speech
-  ├─ login.go               browser sign-in (RFC 8252 loopback callback)
-  ├─ admin_accounts.go      account admin entry: GET paging / POST dispatch by action
-  ├─ admin_actions.go       10 actions, each with a minimal request struct
-  ├─ gateway_alias.go       short package-local names for gateway (type aliases, migration compatibility)
-  ├─ web.go                 console asset route whitelist (assets live in the web/ package)
-  └─ web/                   console static package (assets.go: go:embed + ETag + CSP)
-       ├─ index.html        page markup (301 lines)
-       ├─ style.css         styles (design tokens + layout)
-       ├─ js/app.js         assembly: data fetch / URL state / startup order (231 lines)
-       ├─ js/events.js      event wiring: nav / top bar / filters / sorting / language / masking
-       ├─ js/theme.js       theme, sidebar collapse, mobile drawer
-       ├─ js/pager.js       account pager (page number / page size)
-       ├─ js/i18n.js        dictionary + text substitution (zero deps)
-       ├─ js/format.js      pure formatting (zero deps)
-       ├─ js/state.js       shared mutable UI state (paging cursor)
-       ├─ js/dom.js         DOM helpers + row menu
-       ├─ js/table.js       header sort state and pure functions
-       ├─ js/api.js         admin API calls (auth / error normalization / de-duplication / timeout retry)
-       ├─ js/ui.js          toast
-       ├─ js/actions.js     account / key mutations + quota probes (refresh injected via setReload)
-       └─ js/render/        four render modules: accounts / keys / logs / settings
+internal/proxy/             proxy pool (parse / round-robin / masked labels / file loading / egress cooldown health)
+internal/credimport/        desktop credential import, manual API key, and registration account builders
+internal/deepai/            upstream client (protocol headers, proof attestation, check-in, SSE, /exchange/v2/, aliases.go)
+internal/registry/          model catalog resolution and aliases
+internal/pool/              pure account-selection policy (group round-robin / quota checks / cooldowns); no Store dep
+internal/accountview/       account list filtering, sorting, and pagination projection
+internal/store/             state persistence (store_open / accounts / keys / models / telemetry / settings / reseal / state_seal)
+internal/poolsvc/           pool runtime service (concurrency slots / probe dedupe / session stickiness / re-probe / warm-up)
+internal/guard/             security guards (per-key rate limiter, admin brute-force backoff, CORS / same-origin checks)
+internal/observe/           observability (in-process histograms, Prometheus /metrics exposition, access-log middleware)
+internal/respstate/         /v1/responses server-side history cache, checkpoint chain replay, effective windows & body cap
+internal/gateway/           protocol translation (Anthropic ⇄ Chat / Responses ⇄ Chat / usage parsing); zero HTTP deps
+internal/server/            HTTP routes, streaming I/O, console admin APIs (assembly layer)
+  ├─ server.go / request.go / upstream.go / upstream_policy.go / lane.go / shape.go / bodycap.go
+  ├─ chat.go / anthropic.go / responses.go / responses_stream.go / stream.go / idle.go / extensions.go
+  ├─ admin.go / admin_api.go / admin_accounts.go / admin_actions.go / login.go / version.go
+  ├─ proxyhealth.go / assignpool.go / warmcheckin.go / reqlog.go / observability.go / web.go
+  └─ web/                   console static asset package (assets.go: go:embed + ETag + CSP)
+       ├─ index.html / login.html / style.css / favicon.ico / apple-touch-icon.png
+       ├─ js/app.js / events.js / overview.js / api.js / actions.js / oauth.js / settings-form.js
+       ├─ js/dom.js / dialog.js / ui.js / theme.js / theme-boot.js / pager.js / table.js / state.js / format.js / version.js / login.js
+       ├─ js/i18n.js + js/i18n/ (core.js / dict-shell.js / dict-pages.js)
+       └─ js/render/        four table/form render modules: accounts / keys / logs / settings
 ```
 
 Layering principles:
 
-- **`deepai`** only cares about the upstream protocol (paths, headers, error semantics, SSE) and does
-  not know the pool exists;
-- **`store`** only handles state and scheduling (persistence, groups, failover, quota decisions) and
-  sends no network requests;
-- **`server`** only does protocol translation and auth; account selection always goes through
-  `Store`;
-
-So upstream protocol changes only touch `deepai`, scheduling-policy changes only touch `store`, and
-tests can run against a fake upstream and a temporary state file independently.
+- **`model` / `httpx` / `sse` / `machine` / `configenv` / `jsonx` / `logx`** are zero-internal-dependency leaf packages;
+- **`deepai`** handles only the upstream wire protocol (paths, headers, proof, check-in, error semantics) and knows nothing about the pool;
+- **`store`** handles persistence and settings normalization/validation, while **`pool` / `poolsvc`** own account selection and runtime slots;
+- **`gateway` / `respstate` / `guard` / `observe`** are independently testable and must never import `internal/server` (enforced by `scripts/lint.sh` and CI).
 
 ---
 
 ## 9. Deployment (Docker)
+
+**Option 1: Pull the prebuilt multi-arch GHCR image (recommended; `.github/workflows/image.yml` publishes `linux/amd64` + `linux/arm64` per tag since v0.1.31)**:
+
+```bash
+sudo install -m 600 /dev/null /etc/deepaicode2api.env   # secrets (accounts / passwords / proxies / machine fingerprint)
+DEEPAI2API_IMAGE=ghcr.io/2951461586/deepaicode2api-gw:latest \
+  docker compose up -d --no-build
+# Or pin a specific release tag; workstation image swaps also have scripts/deploy-workstation.sh
+```
+
+**Option 2: Local source build and rollback (`scripts/deploy.sh`)**:
 
 ```bash
 docker build -t deepaicode2api .
@@ -802,14 +787,8 @@ docker run -d --name deepaicode2api \
   -v $PWD/data:/data \
   -e DEEPAI2API_DATA_PATH=/data/deepaicode2api-data.json \
   deepaicode2api
-```
 
-**For long-lived deployments prefer `scripts/deploy.sh`** (build → immutable tag → up → wait for
-health):
-
-```bash
-sudo install -m 600 /dev/null /etc/deepaicode2api.env   # secrets (accounts / passwords / proxies / machine fingerprint)
-sh scripts/deploy.sh v0.1.13                            # deploy; on failure it prints logs and a rollback command
+sh scripts/deploy.sh v0.1.31                            # build → immutable tag → up → health check
 DEEPAI2API_IMAGE=<old tag> sh scripts/deploy.sh         # roll back to a specific image
 ```
 
@@ -820,11 +799,10 @@ DEEPAI2API_IMAGE=<old tag> sh scripts/deploy.sh         # roll back to a specifi
   `mem_limit: 512m`; without one, `unless-stopped` never restarts a wedged process
   (2026-11-22 production retrospective).
 
-> `X-DeepAI-Code-Theos: 8` is the current client's (0.3.52) lane (7 across 0.3.41–0.3.50). The lane gate is adjusted by
-> upstream at any time: on 2026-11-18 it was "only 7"; by 2026-11-19 it had relaxed to "≤7 all pass,
-> 8 and above return 426 `lane_version_unsupported`" (see `docs/recon.md` §3). Sending an old lane
-> **still works**, so whether the protocol is caught up is judged by the `/theos` `lane_version`
-> (the console overview's "upstream lane").
+> `X-DeepAI-Code-Theos: 8` is the current client's (0.3.53) lane (7 across 0.3.41–0.3.50). The lane gate is adjusted by
+> upstream at any time: on 2026-11-18 it was "only 7", on 2026-11-19 ≤7 passed, on 2026-11-25 7 / 8
+> passed, and **on 2026-11-28 lane 7 returned 426 with only lane 8 passing** (see `docs/recon.md` §3).
+> Whether the protocol is caught up is judged by the `/theos` `lane_version` (the console overview's "upstream lane").
 > `X-DeepAI-Code-Machine` is still required by metered models: without it they return
 > `400 machine_required`. Containers usually cannot read the host's SMBIOS UUID, so
 > `DEEPAI_MACHINE_ID` is **mandatory** in container deployments. Filling in the desktop machine's
@@ -896,12 +874,11 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   only log `body_bytes` / `body_near_cap` when over the line — clients should still compress history
   for long sessions;
 - `X-DeepAI-Code-Theos` sends `8` (since 0.3.52; 7 across 0.3.41–0.3.50). The upstream gate may
-  relax or narrow into a window: on 2026-11-19 ≤7 all passed and 8+ returned 426, on 2026-11-25
-  7 / 8 passed while 6 and 9 were refused, so an old
-  lane "working" does not mean it is the right lane — the difference from upstream's current lane is
+  relax or narrow into a window: on 2026-11-19 ≤7 passed, on 2026-11-25 7 / 8 passed, and on
+  2026-11-28 lane 7 returned 426 with only lane 8 passing; the difference from upstream's current lane is
   observed via `/theos`'s `lane_version` (`Server.UpstreamLane` / `LaneDrift`, visible in the console
   overview);
-- The heartbeat `X-DeepAI-Code-Beacon`'s `v=` must be the current client version (now **0.3.52**,
+- The heartbeat `X-DeepAI-Code-Beacon`'s `v=` must be the current client version (now **0.3.53**,
   see `deepai.AppVersion`); `pi=` has been optional since 0.3.30, but sending it is harmless;
 - Lane-probe results are trusted unconditionally when validated by **the current build**
   (`Settings.LaneBuild == deepai.LaneVersion`), even if older than the compiled value; otherwise
@@ -965,9 +942,9 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   the 10s cap — the main source of first-byte latency. Lowering it to 2000 significantly improves
   latency (cost: this request may go out with an old nonce, and the next turn catches up; it will
   not fail);
-- **Check-in warming** (since v0.1.13): a background sweep every 45s walks the pool and consumes
-  "due" `/theos` outside the request path (at most 4 accounts and 2 concurrent per round, failures
-  silent). The hot path still calls `EnsureCheckIn` (nonce semantics unchanged), but most calls
+- **Check-in warming** (since v0.1.13, tuned in v0.1.25): a background sweep every 30s walks the pool and consumes
+  "due" `/theos` outside the request path (at most 8 accounts and 2 concurrent per round, 20s per-attempt
+  budget, 2m–20m backoff on consecutive failures). The hot path still calls `EnsureCheckIn` (nonce semantics unchanged), but most calls
   return immediately because a check-in just happened; a 2026-11-22 production check found 940
   requests blocked by check-in over 37 hours (some consuming the full 10s budget);
 - **Egress-proxy cooldown** (since v0.1.13): transport failures (proxy 504 / EOF / timeout) are
@@ -1055,27 +1032,35 @@ overturned by later rechecks (trust the latest entries in `docs/changes.md` and 
 | --- | --- | --- |
 | `README.md` | Overview, endpoints, parameters, acceptance baseline, and known pitfalls (this document's Chinese original) | Maintained |
 | `README.en.md` | Complete English translation of the above (added 2026-11-22) | Maintained (kept in sync with the Chinese version) |
-| `docs/recon.md` | Reverse-engineering quick reference: upstream endpoints, headers, error semantics, reproduction commands (replaces HAR) | Maintained (last rechecked 2026-11-22) |
-| `docs/changes.md` | 2026-11 change log: root causes, decisions, acceptance (§71–§77 are the latest round) | Maintained |
+| `docs/recon.md` | Reverse-engineering quick reference: upstream endpoints, headers, error semantics, reproduction commands (replaces HAR) | Maintained (last rechecked 2026-11-27) |
+| `docs/changes.md` | 2026-11 change log: root causes, decisions, acceptance (up to §101) | Maintained |
 | `docs/lessons.md` | **Engineering lessons**: ten stress rounds → reusable rules + pre-change checklist | Maintained |
 | `docs/performance.md` | Stress data and optimization plan: single-account E2E, phase breakdown, P0/P1/P2 payoff estimates | Maintained (data snapshot 2026-11-10) |
 | `docs/pi-lens.md` | This repo's pi-lens configuration: what is off, why, how to verify and restore | Maintained |
-| `docs/model-fingerprint-2026-11-10.md` | Fingerprint measurements for pooled models (11-10 full sweep + 11-11 / 11-24 / 11-25 follow-ups, criteria and reproduction commands) | Historical snapshot: the catalog is now 28 models; the 11-25 rerun narrowed the rule to same-round 3/3 family comparison |
+| `docs/server-split-plan.md` | `internal/server` package split and architecture boundary plan (PR-1–PR-4) | Historical: implemented (boundary gate in CI) |
+| `docs/model-fingerprint-2026-11-27.md` | 2026-11-27 full 28-model fingerprint sweep (`fpd`) | Historical snapshot |
+| `docs/model-fingerprint-2026-11-27-free.md` | 2026-11-27 free-model repeatability test (12/12 drift) | Historical snapshot |
+| `docs/model-fingerprint-2026-11-10.md` | Fingerprint measurements for pooled models (11-10 full sweep + 11-11 / 11-24 / 11-25 follow-ups, criteria and reproduction commands) | Historical snapshot |
 | `docs/optimization-plan.md` | The first scan's full optimization plan | Historical: fully implemented |
 | `docs/optimization-plan-r2.md` | Second scan (write amplification / console / re-probe) plan and payoff estimates | Historical: implemented |
-| `docs/assets/` | Project icons: `logo.png` (512, used by README) / `logo.ico` (16–256 multi-size, Windows); the console's `/favicon.ico` is the same file (see `docs/changes.md` §58) |
-| `.env.example` | Every configurable option with notes |
-| `Makefile` | `make build / test / test-race / lint / cover` |
+| `docs/assets/` | Project icons: `logo.png` (512, used by README) / `logo.ico` (16–256 multi-size, Windows); the console's `/favicon.ico` is the same file (see `docs/changes.md` §58) | Maintained |
+| `.env.example` | Every configurable option with notes | Maintained |
+| `Makefile` | `make build / test / test-race / lint / cover` | Maintained |
 
 ## 12. License
 
 MIT. This project only replicates the call path of an already-signed-in local client; please observe
 DeepAI's terms of service.
 
-> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52, and extended in 0.3.52 to cover the `--attest` helper)**: in
+> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53, and extended in 0.3.52 to cover the `--attest` helper)**: in
 > `server.asar`'s `src/deepai/api.ts`, next to the lane header and check-in, a comment cites DeepAI
 > ToS §4 and states explicitly that these headers and the check-in exist for "DeepAI Code app
 > self-identification" and **must not be copied into other clients**. This project only reuses the
 > existing path of an already-signed-in local client, for its own accounts, and does not distribute
 > or operate it on others' behalf; if you want to use these headers elsewhere, confirm permission
 > yourself first.
+
+> **Logo exception**: `docs/assets/logo.png` / `logo.ico` are extracted from the DeepAI Code desktop
+> app's own icon (`apps/desktop/prod-resources/icon.png` inside `resources/app.asar`). Copyright
+> remains with its owner and is **outside the MIT license**; it is used here solely to identify which
+> upstream client this gateway targets. Confirm permission or replace the icon before redistributing.

@@ -18,30 +18,54 @@ function setHealth(cls, text) {
   el.appendChild(mk("span", null, text));
 }
 
+// 最近一次 /health 响应：切换语言时直接重画侧边栏文案，不必重发网络请求。
+var lastHealth = null;
+
+// renderHealth 把 /health 响应画到侧边栏健康胶囊与版本标上。
+function renderHealth(h) {
+  if (!h) return;
+  lastHealth = h;
+  var ready = h.ready || 0, total = h.accounts || 0;
+  var degraded = h.degraded || 0;
+  var healthCls = "";
+  if (total === 0) healthCls = "";
+  else if (ready > 0) healthCls = degraded > 0 ? "warn" : "ok";
+  else healthCls = "warn";
+  // 只报 ready/total 会把“刚被 429 打了一下”和“真坏了”混成一团，
+  // 所以后端另下 degraded（错误还新鲜的账号数），这里显式带出来。
+  var text = degraded > 0
+    ? t("账号 {a}/{b} 就绪 · {d} 个近期失败 · 模型 {c}", { a: ready, b: total, d: degraded, c: h.models || 0 })
+    : t("账号 {a}/{b} 就绪 · 模型 {c}", { a: ready, b: total, c: h.models || 0 });
+  setHealth(healthCls, text);
+  // 侧边栏收起后只剩一颗小圆点，完整文案放 tooltip 里，不至于丢信息。
+  $("#health").title = text;
+  renderVersion(h.version);
+  $("#upstream").textContent = t("机器指纹 {m} · 默认 {d}",
+    { m: h.machine_id || t("不可用"), d: h.default_model || "-" });
+}
+
+// reapplyHealthLang 在切换语言时用缓存的 /health 数据立即刷新侧边栏。
+export function reapplyHealthLang() {
+  if (lastHealth) renderHealth(lastHealth);
+}
+
 // loadHealth 拉 /health 并刷新状态胶囊与机器指纹行。
 //
 // 这是唯一保留在本模块里的请求：它是纯展示数据，失败也只是把胶囊画成
 // 「不可达」，不参与任何业务状态。
 export function loadHealth() {
-  fetch("/health").then(function (r) { return r.json(); }).then(function (h) {
-    var ready = h.ready || 0, total = h.accounts || 0;
-    var degraded = h.degraded || 0;
-    var healthCls = "";
-    if (total === 0) healthCls = "";
-    else if (ready > 0) healthCls = degraded > 0 ? "warn" : "ok";
-    else healthCls = "warn";
-    // 只报 ready/total 会把“刚被 429 打了一下”和“真坏了”混成一团，
-    // 所以后端另下 degraded（错误还新鲜的账号数），这里显式带出来。
-    var text = degraded > 0
-      ? t("账号 {a}/{b} 就绪 · {d} 个近期失败 · 模型 {c}", { a: ready, b: total, d: degraded, c: h.models || 0 })
-      : t("账号 {a}/{b} 就绪 · 模型 {c}", { a: ready, b: total, c: h.models || 0 });
-    setHealth(healthCls, text);
-    // 侧边栏收起后只剩一颗小圆点，完整文案放 tooltip 里，不至于丢信息。
-    $("#health").title = text;
-    renderVersion(h.version);
-    $("#upstream").textContent = t("机器指纹 {m} · 默认 {d}",
-      { m: h.machine_id || t("不可用"), d: h.default_model || "-" });
-  }).catch(function () { setHealth("err", t("不可达")); });
+  fetch("/health").then(function (r) { return r.json(); }).then(renderHealth)
+    .catch(function () { setHealth("err", t("不可达")); });
+}
+
+// renderSealBadge 在账号列表表头展示状态文件加密态（来自 /admin/api/overview）。
+function renderSealBadge(d) {
+  var el = $("#acctSealBadge");
+  if (!el || d.encrypted === undefined) return;
+  el.classList.remove("hidden", "ok", "warn");
+  el.classList.add(d.encrypted ? "ok" : "warn");
+  el.__zh = undefined;
+  el.textContent = t(d.encrypted ? "状态文件已加密" : "状态文件未加密");
 }
 
 // renderOverview 画 KPI + 模型目录表（两块各自成函数：合在一起会超过本仓的
@@ -50,6 +74,7 @@ export function renderOverview(d) {
   renderKpis(d);
   renderRuntime(d);
   renderModels(d);
+  renderSealBadge(d);
   translateDom($("#tab-overview"));
 }
 
@@ -115,6 +140,15 @@ export function renderRuntime(d) {
     t("上游错误 Top"),
     top ? top.code : t("无"),
     top ? (top.path + " ×" + fmtNum(top.count)) : t("暂无样本"), errCls));
+
+  var cooling = Number(d.proxy_cooling || 0);
+  var proofMode = d.proof || "off";
+  var quotaDue = Number(d.quota_due || 0);
+  box.appendChild(runtimeItem(
+    t("出口冷却 / 自证"),
+    fmtNum(cooling),
+    t("自证 {p} · 待复探 {q}", { p: proofMode, q: fmtNum(quotaDue) }),
+    cooling > 0 ? "warn" : ""));
 
   var meta = $("#runtimeMeta");
   if (meta) meta.textContent = t("进程内指标，重启清零");

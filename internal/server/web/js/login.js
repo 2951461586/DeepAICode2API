@@ -24,15 +24,7 @@ function clearError() {
   errBox.textContent = "";
 }
 
-// 主题跟着控制台走：同一份 localStorage，没选过就跟随系统。
-(function initTheme() {
-  let mode = null;
-  try { mode = localStorage.getItem("deepaicode2api_theme"); } catch { /* 隐私模式忽略 */ }
-  if (mode !== "light" && mode !== "dark") {
-    mode = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-  }
-  document.documentElement.setAttribute("data-theme", mode);
-})();
+// 主题已由 <head> 里的 theme-boot.js 在首帧前设置好，这里不再重复初始化。
 
 // verify 用一次 /admin/api/auth 校验口令（该接口走管理鉴权，本身不返回敏感信息）。
 async function verify(password) {

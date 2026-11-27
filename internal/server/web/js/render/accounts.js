@@ -179,7 +179,7 @@ export function renderAccounts(items, total){
       statusCell, cell(a.failures, "mono"), cell(fmtTime(a.last_used), "muted"), ops
     ]);
     if (a.last_err) r.title = a.last_err;
-    if (a.theos && a.theos.refresh_at) r.title = (a.last_err ? a.last_err + "\n" : "") + "配额刷新：" + a.theos.refresh_at;
+    if (a.theos && a.theos.refresh_at) r.title = (a.last_err ? a.last_err + "\n" : "") + t("配额刷新：{t}", { t: a.theos.refresh_at });
     tb.appendChild(r);
   });
   updateAcctPager(total || 0);

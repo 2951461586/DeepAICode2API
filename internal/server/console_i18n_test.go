@@ -18,15 +18,11 @@ import (
 //
 // 新增条目必须在这里写明理由——这个名单只应该变短。
 var i18nMissingAllowlist = map[string]string{
-	" 个模型":                    "字符串拼接片段",
-	" 个账号，失败 ":                "字符串拼接片段",
-	"，超过 8MB 自动轮转；支持":         "字符串拼接片段",
-	"模型目录已更新：共 ":              "字符串拼接片段",
+	"，超过 8MB 自动轮转；支持":         "HTML 内嵌 <code> 标签切分的文本片段",
 	"&lt;数据文件&gt;-logs.jsonl": "HTML 实体占位符，不是文案",
 	"Language / 语言":           "语言选择器自指，故意双语",
 	"DeepAICode2API 控制台":      "浏览器标签页标题：品牌名 + 固定后缀",
 	"中":                       "EN/中 切换按钮的标签",
-	`已创建密钥（仅显示一次）：\n`:         "JS 求值后含换行，键对不上",
 }
 
 func hasCJK(s string) bool {
@@ -231,6 +227,29 @@ func TestConsoleI18nNoDeadEntries(t *testing.T) {
 	if len(dead) > 0 {
 		t.Errorf("以下词条在源码里已经没人用了（删掉它们，功能下线时别只删代码）：\n  %s",
 			strings.Join(dead, "\n  "))
+	}
+}
+
+// TestConsoleI18nNoRawToastConcat 守住运行期动态文案的翻译底线：
+// translateDom 只做整串精确查表，直接把 `"失败：" + e.message` 传进 toast()
+// 会在英文模式下查表落空而静默吐出中文。动态拼接一律走 `t("失败：{msg}", {msg})`。
+func TestConsoleI18nNoRawToastConcat(t *testing.T) {
+	rawToastRe := regexp.MustCompile(`toast\(\s*"[^"]*[\p{Han}][^"]*"\s*\+`)
+	nativeDialogRe := regexp.MustCompile(`(?:^|[^\w$.])(?:prompt|confirm)\s*\(`)
+	for _, name := range web.ScriptNames() {
+		raw, err := web.Read(name)
+		if err != nil {
+			t.Fatalf("读取 %s: %v", name, err)
+		}
+		src := stripJSComments(string(raw))
+		if m := rawToastRe.FindStringIndex(src); m != nil {
+			line := 1 + strings.Count(src[:m[0]], "\n")
+			t.Errorf("%s:%d 存在未过 t() 的中文拼接 toast（英文界面会漏翻），请改用 t() 模板", name, line)
+		}
+		if m := nativeDialogRe.FindStringIndex(src); m != nil {
+			line := 1 + strings.Count(src[:m[0]], "\n")
+			t.Errorf("%s:%d 仍在调用浏览器原生 prompt/confirm，请改用 dialog.js 的 promptDialog / confirmDialog", name, line)
+		}
 	}
 }
 

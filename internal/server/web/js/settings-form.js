@@ -5,6 +5,7 @@
 import { $ } from './dom.js';
 import { toast } from './ui.js';
 import { api, setPw } from './api.js';
+import { t } from './i18n.js';
 import { renderSettings } from './render/settings.js';
 
 // initSettingsForm 绑定「保存设置」按钮。
@@ -17,7 +18,7 @@ export function initSettingsForm(opts) {
   $("#saveSettings").onclick = function () {
     var aliases;
     try { aliases = JSON.parse($("#sAliases").value || "{}"); }
-    catch { toast("模型别名不是合法 JSON", "err"); return; }
+    catch { toast(t("模型别名不是合法 JSON"), "err"); return; }
     var body = {
       model_aliases: aliases,
       request_timeout_sec: parseInt($("#sTimeout").value, 10) || 0,
@@ -44,11 +45,11 @@ export function initSettingsForm(opts) {
     if (np !== "") body.admin_password = np;
     api("/admin/api/settings", { method: "POST", body: body }).then(function (r) {
       $("#sPw").value = "";
-      toast("设置已保存", "ok");
+      toast(t("设置已保存"), "ok");
       renderSettings(r.settings || {});
       // 改了管理口令就得同步本标签页记住的那份，否则下一次请求立刻 401。
       if (np !== "") setPw(np);
       return refresh();
-    }).catch(function (e) { toast("保存失败：" + e.message, "err"); });
+    }).catch(function (e) { toast(t("保存失败：{msg}", { msg: e.message }), "err"); });
   };
 }

@@ -6,7 +6,7 @@
 // 结构：fetch 一次 → decodeResponse 归一 → api() 只负责去重 / 超时 / 重试。
 // 首次请求与重试共用同一条归一链路，避免两处错误文案再次分叉。
 
-import { getLang } from './i18n.js';
+import { getLang, t } from './i18n.js';
 
 const PW_KEY = "deepaicode2api_pw";
 const LOGIN_PATH = "/login";
@@ -78,7 +78,7 @@ function makeError(status, payload, raw) {
 
 // timeoutError 是 AbortError 的可读替身（保留 status=0 供重试判定）。
 function timeoutError() {
-  var e = new Error("请求超时（服务端未在限定时间内响应）");
+  var e = new Error(t("请求超时（服务端未在限定时间内响应）"));
   e.status = 0;
   return e;
 }

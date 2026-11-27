@@ -6,17 +6,19 @@
 // 依赖一律注入（{ refresh, loadAccounts, refreshLogs, syncHash, state }），
 // 不 import app.js：ESM 下 app.js ⇄ events.js 循环导入会表现为 TDZ 报错。
 
-import { $, closeMenu } from './dom.js';
+import { $, openMenu, closeMenu } from './dom.js';
 import { ui } from './state.js';
 import { t, translateDom, applyLang, setLang, getLang } from './i18n.js';
 import { sortState, markSort, toggleSort } from './table.js';
 import { toast } from './ui.js';
-import { confirmDialog } from './dialog.js';
+import { confirmDialog, promptDialog, secretDialog } from './dialog.js';
 import { api, clearPw } from './api.js';
 import { accountOp, checkin } from './actions.js';
-import { renderOverview } from './overview.js';
+import { renderOverview, reapplyHealthLang } from './overview.js';
+import { renderAccounts } from './render/accounts.js';
 import { renderKeys } from './render/keys.js';
 import { renderLogs } from './render/logs.js';
+import { renderSettings } from './render/settings.js';
 
 // debounce：输入停下 250ms 再查，避免每敲一个字打一次接口。
 function debounce(fn, ms) {
@@ -56,9 +58,13 @@ function initNav(ctx) {
 
   document.querySelectorAll("nav button").forEach(function (b) {
     b.onclick = function () {
-      document.querySelectorAll("nav button").forEach(function (x) { x.classList.remove("on"); });
+      document.querySelectorAll("nav button").forEach(function (x) {
+        x.classList.remove("on");
+        x.removeAttribute("aria-current");
+      });
       document.querySelectorAll("section").forEach(function (x) { x.classList.remove("on"); });
       b.classList.add("on");
+      b.setAttribute("aria-current", "page");
       $("#tab-" + b.dataset.tab).classList.add("on");
       if (b.dataset.tab === "logs") refreshLogs();
       if (b.dataset.tab === "accounts") loadAccounts();
@@ -85,25 +91,94 @@ function initTopBar(ctx) {
   $("#importLocal").onclick = function () { accountOp("import", {}); };
   $("#addManual").onclick = function () {
     var key = $("#manualKey").value.trim();
-    if (!key) { toast("请填写 API Key", "err"); return; }
+    if (!key) { toast(t("请填写 API Key"), "err"); return; }
     accountOp("manual", { api_key: key, name: $("#manualName").value.trim() }).then(function () {
       $("#manualKey").value = ""; $("#manualName").value = "";
     });
   };
   $("#checkinAll").onclick = function () { checkin(null); };
+  $("#acctBulk").onclick = function (ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var grp = String(($("#acctGroup") || {}).value || "").trim();
+    var scope = grp || t("全号池");
+    var items = [
+      { label: "批量补绑代理", fn: function () {
+        confirmDialog({
+          title: t("批量补绑代理"),
+          rows: [
+            { label: t("作用范围"), value: scope, mono: Boolean(grp) },
+            { label: t("新出口"), value: t("代理池随机分配") }
+          ],
+          message: t("仅为尚未绑定代理的账号分配出口，不覆盖已有配置。"),
+          okText: t("分配")
+        }).then(function (ok) {
+          if (ok) accountOp("assign-proxy", grp ? { group: grp } : {});
+        });
+      }},
+      { label: "批量重绑代理", danger: true, fn: function () {
+        confirmDialog({
+          title: t("批量重绑代理"),
+          rows: [
+            { label: t("作用范围"), value: scope, mono: Boolean(grp) },
+            { label: t("新出口"), value: t("代理池随机分配") }
+          ],
+          message: t("将覆盖作用范围内所有账号的已有代理，后续请求改走新分配的出口。"),
+          okText: t("重新分配"),
+          danger: true
+        }).then(function (ok) {
+          if (ok) accountOp("assign-proxy", grp ? { group: grp, reassign: true } : { reassign: true });
+        });
+      }},
+      { label: "批量补全机器指纹", fn: function () {
+        confirmDialog({
+          title: t("批量补全机器指纹"),
+          rows: [
+            { label: t("作用范围"), value: t("全号池"), mono: false },
+            { label: t("新机器"), value: t("生成独立指纹") }
+          ],
+          message: t("为全号池中缺少机器指纹的账号生成独立指纹（已有指纹不覆盖）。"),
+          okText: t("分配")
+        }).then(function (ok) {
+          if (ok) accountOp("assign-machine", {});
+        });
+      }}
+    ];
+    if (grp) {
+      items.push({ sep: true });
+      items.push({ label: "迁移当前分组", fn: function () {
+        promptDialog({
+          title: t("迁移当前分组"),
+          message: t("把分组 {g} 下的账号全部迁移到新分组", { g: grp }),
+          label: t("新分组名"),
+          value: "default",
+          okText: t("保存")
+        }).then(function (next) {
+          if (next === null) return;
+          next = String(next).trim();
+          if (!next) { toast(t("分组不能为空"), "err"); return; }
+          accountOp("set-group", { from_group: grp, group: next });
+        });
+      }});
+    }
+    openMenu($("#acctBulk"), items);
+  };
   $("#refreshModels").onclick = function () {
-    toast("正在从上游刷新模型目录…");
+    toast(t("正在从上游刷新模型目录…"));
     api("/admin/api/models", { method: "POST", body: {} }).then(function (r) {
-      toast("模型目录已更新：共 " + r.count + " 个模型", "ok");
+      toast(t("模型目录已更新：共 {n} 个模型", { n: r.count }), "ok");
       return refresh();
-    }).catch(function (e) { toast("刷新失败：" + e.message, "err"); });
+    }).catch(function (e) { toast(t("刷新失败：{msg}", { msg: e.message }), "err"); });
   };
   $("#addKey").onclick = function () {
     api("/admin/api/keys", { method: "POST", body: { name: $("#keyName").value.trim(), group: $("#keyGroup").value.trim() } }).then(function (r) {
-      toast("已创建密钥（仅显示一次）：\n" + r.key, "ok");
       $("#keyName").value = "";
+      secretDialog({
+        title: t("已创建密钥"),
+        message: t("完整密钥仅显示一次，请立即复制保存。"),
+        secret: r.key
+      });
       return refresh();
-    }).catch(function (e) { toast("创建失败：" + e.message, "err"); });
+    }).catch(function (e) { toast(t("创建失败：{msg}", { msg: e.message }), "err"); });
   };
   $("#reloadLogs").onclick = refreshLogs;
 
@@ -135,15 +210,15 @@ function initTopBar(ctx) {
   $("#clearLogs").onclick = function () {
     confirmDialog({title: t("清空"), message: t("确定清空全部日志？"), danger: true}).then(function (ok) {
       if (!ok) return;
-      api("/admin/api/logs", { method: "DELETE" }).then(function () { toast("已清空", "ok"); return refreshLogs(); })
-        .catch(function (e) { toast("失败：" + e.message, "err"); });
+      api("/admin/api/logs", { method: "DELETE" }).then(function () { toast(t("已清空"), "ok"); return refreshLogs(); })
+        .catch(function (e) { toast(t("失败：{msg}", { msg: e.message }), "err"); });
     });
   };
   $("#clearStats").onclick = function () {
     confirmDialog({title: t("重置统计"), message: t("确定重置统计？"), danger: true}).then(function (ok) {
       if (!ok) return;
-      api("/admin/api/stats", { method: "DELETE" }).then(function () { toast("已重置", "ok"); return refresh(); })
-        .catch(function (e) { toast("失败：" + e.message, "err"); });
+      api("/admin/api/stats", { method: "DELETE" }).then(function () { toast(t("已重置"), "ok"); return refresh(); })
+        .catch(function (e) { toast(t("失败：{msg}", { msg: e.message }), "err"); });
     });
   };
   $("#logLimit").onchange = refreshLogs;
@@ -199,10 +274,19 @@ function initSorting(ctx) {
   var state = ctx.state || {};
   function wireSort(sel, name, onChange) {
     document.querySelectorAll(sel + " th[data-sort]").forEach(function (th) {
-      th.addEventListener("click", function () {
+      th.tabIndex = 0;
+      th.setAttribute("aria-sort", "none");
+      function trigger() {
         toggleSort(name, th.getAttribute("data-sort"));
         markSort(sel, sortState[name]);
         onChange();
+      }
+      th.addEventListener("click", trigger);
+      th.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          trigger();
+        }
       });
     });
   }
@@ -216,15 +300,24 @@ function initSorting(ctx) {
 // initPrefs 绑定语言与脱敏开关（两者都只影响展示层）。
 function initPrefs(ctx) {
   var refresh = ctx.refresh;
-  var refreshLogs = ctx.refreshLogs;
   var loadAccounts = ctx.loadAccounts;
+  var state = ctx.state || {};
 
   $("#lang").onclick = function () {
     setLang(getLang() === "en" ? "zh" : "en");
     try { localStorage.setItem("deepaicode2api_lang", getLang()); } catch { /* 隐私模式忽略 */ }
     applyLang();
-    refresh();
-    if ($("#tab-logs").classList.contains("on")) refreshLogs();
+    reapplyHealthLang();
+    // 用已缓存的数据原地重绘，切语言不再重发网络请求。
+    if (state.overview) {
+      renderOverview(state.overview);
+      renderKeys(state.overview);
+      renderSettings(state.overview.settings || {});
+    } else {
+      refresh();
+    }
+    if (state.accounts) renderAccounts(state.accounts.items, state.accounts.total);
+    if (state.logs) renderLogs(state.logs);
   };
 
   // 脱敏在渲染层做（不是后端字段）：开关能立即生效，且不影响搜索/筛选 ——

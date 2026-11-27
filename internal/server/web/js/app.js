@@ -152,6 +152,7 @@ function loadAccounts() {
     return null;
   }).then(function (page) {
     if (!page) return;
+    state.accounts = { items: page.items || [], total: page.total || 0 };
     try {
       renderAccounts(page.items, page.total);
     } catch (e) {

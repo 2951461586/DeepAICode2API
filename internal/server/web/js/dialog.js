@@ -13,6 +13,8 @@
 // 只需在 close 时读取 returnValue。
 
 import { t } from './i18n.js';
+import { copyText } from './dom.js';
+import { toast } from './ui.js';
 
 let active = null; // 当前打开的 dialog 节点（同一时刻只允许一个）
 
@@ -126,4 +128,73 @@ export function confirmDialog(opts) {
 
 export function promptDialog(opts) {
   return openDialog(Object.assign({}, opts, { input: true }));
+}
+
+// secretDialog 展示只返回一次的敏感值（如新建网关 API Key），带一键复制按钮。
+//
+// 之前只塞在 4.6 秒自动消失的 toast 里，来不及复制就永久丢失；这里用不自动
+// 关闭的模态框承载，直到用户明确关闭或按 Esc。
+export function secretDialog(opts) {
+  closeActive();
+  opts = opts || {};
+
+  var dialog = mk("dialog", "dialog");
+  var form = mk("form", "dialog-card");
+  form.method = "dialog";
+
+  form.appendChild(mk("h2", "dialog-title", opts.title || ""));
+  if (opts.message) {
+    form.appendChild(mk("p", "dialog-message", opts.message));
+  }
+
+  var input = mk("input", "dialog-input");
+  input.type = "text";
+  input.readOnly = true;
+  input.spellcheck = false;
+  input.value = opts.secret || "";
+  form.appendChild(input);
+
+  var actions = mk("div", "dialog-actions");
+  var copyBtn = mk("button", "btn", opts.copyText || t("复制密钥"));
+  copyBtn.type = "button";
+  var closeBtn = mk("button", "btn primary", opts.closeText || t("关闭"));
+  closeBtn.type = "submit";
+  actions.appendChild(copyBtn);
+  actions.appendChild(closeBtn);
+  form.appendChild(actions);
+
+  dialog.appendChild(form);
+  document.body.appendChild(dialog);
+  active = dialog;
+
+  copyBtn.addEventListener("click", function () {
+    copyText(input.value).then(function () {
+      toast(t("密钥已复制"), "ok");
+    }).catch(function () {
+      input.focus();
+      input.select();
+      toast(t("复制失败，已选中密钥，请按 Ctrl+C"), "err");
+    });
+  });
+
+  return new Promise(function (resolve) {
+    var settled = false;
+    function finish() {
+      if (settled) return;
+      settled = true;
+      closeActive();
+      resolve();
+    }
+    dialog.addEventListener("cancel", function (ev) {
+      ev.preventDefault();
+      finish();
+    });
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      finish();
+    });
+    dialog.showModal();
+    input.focus();
+    input.select();
+  });
 }

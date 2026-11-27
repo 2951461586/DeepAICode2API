@@ -403,6 +403,71 @@ await checkAsync('改出口弹窗是结构化字段', async () => {
   if (!String(okBtn2.className || '').includes('danger')) throw new Error('危险操作没用 danger 按钮：' + okBtn2.className);
 });
 
+// 日志空态跨列必须与 #logTable 13 列对齐（新增「会话」列后曾停留在 12）。
+check('日志空态行 colspan = 13', () => {
+  logs.renderLogs([]);
+  const td = el('#logs').children[0].children[0];
+  if (td.colSpan !== 13) throw new Error('日志空态 colSpan = ' + td.colSpan + '（期望 13）');
+});
+
+// 新建 API Key 改为不自动消失的模态框（含只读密钥框与一键复制按钮）。
+await checkAsync('secretDialog 展示一次性密钥与复制按钮', async () => {
+  const dialog = await load('dialog.js');
+  dialog.secretDialog({ title: '已创建密钥', message: '请立即保存', secret: 'sk-test-once-123' });
+  const card = document.body.children.at(-1).children[0];
+  const input = card.children.find((c) => c.tagName === 'INPUT');
+  if (!input || input.value !== 'sk-test-once-123' || !input.readOnly) {
+    throw new Error('secretDialog 缺少只读密钥输入框');
+  }
+  const actionsBar = card.children.find((c) => c.className === 'dialog-actions');
+  if (!actionsBar || actionsBar.children.length < 2) {
+    throw new Error('secretDialog 缺少复制 / 关闭按钮');
+  }
+});
+
+// 英文模式下动态 toast / 设置占位符 / 账号配额刷新提示不得漏出中文。
+await checkAsync('英文模式动态文案不漏中文', async () => {
+  const actions = await load('actions.js');
+  const cjk = /[\u4e00-\u9fff]/;
+  i18n.setLang('en');
+  try {
+    actions.setReload(() => {});
+    await actions.finishCheckin(3, [{ name: 'a1', err: 'timeout' }]);
+    const toastTxt = String(el('#toast').textContent || '');
+    if (cjk.test(toastTxt)) throw new Error('英文 finishCheckin 仍含中文：' + toastTxt);
+
+    settings.renderSettings({ admin_password_set: true });
+    if (cjk.test(String(el('#sPw').placeholder || ''))) {
+      throw new Error('英文 #sPw placeholder 仍含中文：' + el('#sPw').placeholder);
+    }
+
+    accounts.renderAccounts([{
+      id: 'a2', name: 'n2', email: 'e@x.com', username: 'u2', group: 'default',
+      source: 'manual', key: 'sk-abc', is_pro: false, plan: 'Free', email_verified: true,
+      theos: { balance: '10', refresh_at: '2026-11-28T00:00:00Z' },
+      status: 'ok', enabled: true, failures: 0, last_used: 0,
+    }], 1);
+    const rowTitle = String(el('#accounts').children[0].title || '');
+    if (cjk.test(rowTitle)) throw new Error('英文账号行 title 仍含中文：' + rowTitle);
+  } finally {
+    i18n.setLang('zh');
+  }
+});
+
+// 概览页运行健康应包含第 6 张「出口冷却 / 自证」卡，并同步账号区加密徽标。
+check('概览展示出口冷却 / 自证与状态文件加密徽标', () => {
+  overview.renderOverview({
+    stats: {}, models: [], keys: [],
+    proxy_cooling: 2, proof: 'helper', quota_due: 5, encrypted: true,
+  });
+  if (el('#runtimeBody').children.length !== 6) {
+    throw new Error('运行健康卡数量 = ' + el('#runtimeBody').children.length + '（期望 6）');
+  }
+  const seal = el('#acctSealBadge');
+  if (!seal.classList.contains('ok')) throw new Error('encrypted=true 徽标应带 ok 类');
+  if (!String(seal.textContent || '').includes('已加密')) throw new Error('徽标文案异常：' + seal.textContent);
+});
+
 if (failures.length) {
   console.error(`\n${failures.length} 项失败：`);
   failures.forEach((f) => console.error('  - ' + f));

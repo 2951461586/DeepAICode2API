@@ -1,6 +1,7 @@
 // 设置页表单回填。
 
 import { $ } from '../dom.js';
+import { t } from '../i18n.js';
 
 export function renderSettings(s){
   // 数字字段必须区分「未设置」（undefined/null）与「显式 0」：
@@ -23,5 +24,8 @@ export function renderSettings(s){
   $("#sFirstByte").value = num(s.first_byte_sec);
   $("#sPresetShape").checked = !!s.preset_desktop_shape;
   $("#sAliases").value = JSON.stringify(s.model_aliases || {}, null, 2);
-  $("#sPw").placeholder = s.admin_password_set ? "已设置，留空则不修改" : "未设置";
+  var pw = $("#sPw");
+  var phKey = s.admin_password_set ? "已设置，留空则不修改" : "未设置";
+  pw.__ph = phKey;
+  pw.placeholder = t(phKey);
 }

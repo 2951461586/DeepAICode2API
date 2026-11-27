@@ -91,6 +91,26 @@ export function row(cells){
 
 export function pill(text, cls){ return mk("span", "badge " + (cls||""), text); }
 
+// copyText 剪贴板兜底：非安全上下文（http + 非 localhost）没有
+// navigator.clipboard，退回「选中 + execCommand」。
+export function copyText(text){
+  if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+  return new Promise(function(resolve, reject){
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch { /* 老浏览器直接走失败分支 */ }
+    document.body.removeChild(ta);
+    if (ok) resolve(); else reject(new Error("copy unsupported"));
+  });
+}
+
 // emptyRow 画「空态」行。
 //
 // 文本过一遍 t()：空态行是**唯一**一种不经过 translateDom 的单元格（渲染函数

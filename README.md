@@ -12,7 +12,7 @@
 
 **中文 / [English](README.en.md)**
 
-[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-653%20cases-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
+[![ci](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml/badge.svg)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml) [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev) [![deps](https://img.shields.io/badge/deps-0%20(stdlib)-00ADD8)](go.mod) [![tests](https://img.shields.io/badge/tests-675%20tests-brightgreen)](https://github.com/2951461586/DeepAICode2API/actions/workflows/ci.yml)
 [![protocol](https://img.shields.io/badge/protocol-OpenAI%20%7C%20Anthropic-6b4fbb)](#三接口清单) [![docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Ask DeepWiki](https://img.shields.io/badge/Ask%20DeepWiki-blue.svg?labelColor=000000&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAACIUlEQVRYw+2XP2gUQRTGv7d3JhYWQawkIBaCVWzETos0gmAnVoKNTSoLK0E7EQQrC20sBVFBtLPQRgTBtBaKjYgIQUSxiJq7fT+LvCGPJZdNLt4dQj5Y3u7sznzfzLw/s9IO/icANiniCujEfWdsQgBLxAbsbraPZcmBfcAt4DNwKQsZNfEUsAB8YRV12LfA6ZHuedg7AO7ed/c+UBcbQhbiu+6wXIM6EnZWkszMJe2Ke0n6I2la0v51hFeSMLN6OwIK6jJwEBdUYb2MAxRSz6sY4geiahFgLe1Hwq6YWe3us8AN4FQQU4QM64SPY69Xyr43fADgNjAPXHb3peSsD4FDQ0VLEjAHvIhBPS6AHvA1bBO9JPAXcHFbIRtJ5yzwIQZ9CZwAusDJENIkLqsG8DpNyIZJwSUk9wLHgakcesC1JCCjiHm1kYDNOEjptCxpSVK/8f73OFLxPLAYM3oCzEX7MXf/lJbc/8kWpA4HgQdpYI9IWAbeh83whi84cHXL+58EPBoQhnmm94EzwE3gZ2p/Dhzdbhg+TaRr01x7ftb4/jBwFzjXrCvDpmLW9crVLNeR9CaapoGemb2TdCERW1tNaBNQ8jktwmozqwtpqRNtdWAjARYk39IS12ZWRX7vmJmA71nQZgi36gN7gCvAj5xc3P0jcH7kx7Ik5IC73wsh14GZsZySow5002l4Jr0b6+m4eSyvpAn8lEzsx2QHo8RfUrlN+uPq4ksAAAAASUVORK5CYII=)](https://deepwiki.com/2951461586/DeepAICode2API)
 
@@ -26,7 +26,7 @@
 | 账号接入 | 浏览器登录（Google / Apple / 邮箱密码）、桌面端凭据导入、手工 API Key；入池自动分配机器指纹与代理 |
 | 控制台 | 单页内嵌 UI：账号 / 密钥 / 日志 / 统计 / 设置 |
 | 安全 | 密钥鉴权、管理口令、同源写保护、状态文件 AES-256-GCM 可选加密 |
-| 可回归 | 616 个用例（468 顶层 + 148 子用例）/ 14.7k 行测试，`go test -race` + gofmt / vet / build / vulncheck 全绿，CI 覆盖 10 个含测试的包（另 5 个无测试）+ 前端语法与冒烟（23 条） |
+| 可回归 | 675 个顶层用例（+ 49 处 `t.Run`）/ 21.6k 行测试，`go test -race` + gofmt / vet / 反向依赖门禁 / 11 个核心包覆盖率红线 / build / vulncheck 全绿，覆盖 20 个含测试的包（另 4 个无独立测试）+ 前端语法与冒烟（27 条） |
 
 ```text
 ┌──────────────┐  /v1/chat/completions   ┌────────────────┐   Api-Key + Theos 头   ┌─────────────────────────────┐
@@ -70,15 +70,15 @@ DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.
 | 语音转写 | `POST https://api.deepai.org/speech_to_text`（字段 `voiceRecording`） |
 | 联网搜索 | `POST https://api.deepai.org/deepai_code/web_search` |
 | **鉴权** | 请求头 `Api-Key: <apiKey>`（不是 `Authorization`） |
-| 协议头 | `X-DeepAI-Code-Theos: 8`（计费车道版本；0.3.41–0.3.50 为 7，**0.3.52 抬到 8**）。**车道门槛是服务端行为**：2026-11-18（0.3.41 发布当天）只有 7 通过；2026-11-19 放宽为 ≤7 全通过、8+ 426；**2026-11-25 复核变成窗口形态：7 / 8 通过，6 与 9 被拒**（`docs/recon.md` §3） |
-| 自证头 | `X-DeepAI-Code-Proof`（0.3.52 新增，车道 8）：值由随包原生 helper `resource-monitor --attest` 用本构建密钥算出，`/theos` 送「签到证明」`{n,a,m,i,v}`、模型调用送「请求标签」`{n,b}`。网关按 `DEEPAI_PROOF` 三档实现：`off`（默认，不发）、`random`（32 位随机 hex，**只对齐协议面**）、`helper`（调用 `DEEPAI_PROOF_HELPER` 指向的真 helper，失败则省略该头）。2026-11-25 实测上游不校验（缺失 / 24 hex / 64 hex 全 200） |
+| 协议头 | `X-DeepAI-Code-Theos: 8`（计费车道版本；0.3.41–0.3.50 为 7，**0.3.52 抬到 8**）。**车道门槛是服务端行为**：2026-11-18 只有 7 通过；2026-11-19 放宽为 ≤7 通过；2026-11-25 窗口为 7 / 8 通过；**2026-11-28 复测 7 已返 426，仅 8 通过**（`docs/recon.md` §3） |
+| 自证头 | `X-DeepAI-Code-Proof`（0.3.52 新增，车道 8）：值由随包原生 helper `t3-resource-monitor --attest` 用本构建密钥算出，`/theos` 送「签到证明」`{n,a,m,i,v}`、模型调用送「请求标签」`{n,b}`（`n` 取最近一次 `/theos` 返回的 `checkIn.nonce`，空 nonce 时省略该头）。网关按 `DEEPAI_PROOF` 三档实现：`off`（默认，不发）、`random`（32 位随机 hex，**只对齐协议面**）、`helper`（调用 `DEEPAI_PROOF_HELPER` 指向的真 helper，失败则省略该头） |
 | 进程实例 | `X-DeepAI-Code-Instance: <32 位 hex>`（每个出口代理随机一次，随该代理的所有 JSON 请求发出；桌面端是每进程一次） |
 | 签到 | `/theos` 响应带 `check_in:{nonce, seconds}`；下次 `/theos` 回传 `X-DeepAI-Code-Check-In` 与 `X-DeepAI-Code-Beacon: v=…;up=…;pi=0\|1`（`focus` 只在焦点状态已知时才追加） |
 | **机器指纹** | `X-DeepAI-Code-Machine: sha256(原始机器 UUID)`，用于按天发放免费 Theos；计量模型缺失时回 `machine_required` |
 | 会话粘性 | `X-Session-Affinity`（body 里的 `prompt_cache_key` 也会被上游使用）；网关另把它绑定到具体账号，让同一会话的前缀缓存留在同一个号上（见 §十） |
 | 容量拒绝 | `409 {"error":{"code":"session_busy"}}` + `Retry-After` |
 | 账号策略 | `403 social_login_required`：0.3.19 的阶段性收窄，2026-11-09 复测已解除；网关仍按 `blocked` 终态处理（见 `docs/recon.md` §4.1） |
-| 浏览器登录 | `GET /deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256` → 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/`（body 带 `code_verifier`）。PKCE 与 0.3.45 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
+| 浏览器登录 | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256`（`SignInURL` 域名钉死 `api.deepai.org`）→ 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/`（带 `code_verifier`，404 时自动回退 `/exchange/`，409/5xx 自动退避重试）。PKCE 与 0.3.45–0.3.53 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
 
 ### 1.2 上游本身就是 OpenAI 兼容的
 
@@ -122,7 +122,7 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
 `Theos/次` 取自上游 `theosPerRequest`（字符串），`0` 即免费。控制台「模型目录」页读的是同一份数据。
 （11-20 复核与 11-18 快照逐字段零差异；与 2026-11-14 的快照相比：**模型集合、名称、价格均未变**，只有 `glyph-cluster`
  的 `contextWindow` 从 320,000 变为 256,000。更早的 `crouton-alpha` 已下线；
- `gpt-oss-120b` 客户端会主动过滤，网关也不展示。
+ 网关 `FetchModels` 按上游实际返回列表原样透传，不做额外硬编码过滤。
  2026-11-14 那轮相对 11-13 新增 6 个、无下线：`muse-ember`（免费）、`kimi-k3.1-pro`、
  `gpt-6.1-terra`、`gemini-4-hydrogen`、`gemini-4-carbon`、`claude-sonnet-5-5`。）
 
@@ -131,10 +131,10 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
 | `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | **0** | 免费（2026-11-24 新增），唯一非 320k 的付费级命名模型 |
 | `deepai-cyber` | DeepAI Cyber | 320,000 | 131,072 | **0** | 免费，纯文本 |
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1017 | 320,000 | 131,072 | **0** | 免费（上游下拉是 `DeepSeek V4.1 Flash 1017`，桌面端会把旧名改写成它） |
-| `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | **0** | 免费，默认模型；實測 320k 完整（見下方「有效上下文上限」） |
-| `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；實測上限 **256k**（260k 完整、320k 硬拒絕） |
+| `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | **0** | 免费，默认模型；实测 320k 完整（见下方「有效上下文上限」） |
+| `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；实测上限 **256k**（260k 完整、320k 硬拒绝） |
 | `gpt-6-luna` | GPT-6 Luna | 320,000 | 128,000 | **0** | 免费 |
-| `mimo-2.6-flash` | MiMo 2.6 Flash | 320,000 | 131,072 | **0** | 免费；實測上限 **140k**（170k 起上游靜默截斷，網關提前裁剪） |
+| `mimo-2.6-flash` | MiMo 2.6 Flash | 320,000 | 131,072 | **0** | 免费；实测上限 **140k**（170k 起上游静默截断，网关提前裁剪） |
 | `mimo-2.6-pro` | MiMo 2.6 Pro | 320,000 | 131,072 | **0** | 免费 |
 | `minimax-m3.1-flash` | MiniMax M3.1 Flash | 320,000 | 131,072 | **0** | 免费 |
 | `muse-ember` | Muse Ember | 320,000 | 131,072 | **0** | 免费（2026-11-14 新增） |
@@ -213,59 +213,59 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
 | POST | `/v1/messages` | 流式 / 非流式，支持 `tool_use`、`thinking`、图片 |
 | POST | `/v1/messages/count_tokens` | 本地估算（上游不提供） |
 
-#### 上下文契约：`/v1/responses` 伺服端歷史暫存（链式续接）
+#### 上下文契约：`/v1/responses` 服务端历史暂存（链式续接）
 
 三套协议中，`/v1/chat/completions` 与 `/v1/messages` 仍按「调用方每轮发完整历史」工作
 （和桌面端一致）：网关不存对话，也不会替你补上一轮。但 `/v1/responses` 自 2026-11-20
-起支持**伺服端對話歷史暫存 + 重放**，解决反代 / magpie 插件客户端攜帶
-`previous_response_id` 續接时的「失忆」问题：
+起支持**服务端对话历史暂存 + 重放**，解决反代 / magpie 插件客户端携带
+`previous_response_id` 续接时的「失忆」问题：
 
 - **其余模型（chat/completions 合成路径，如 `glm-5.3-flash`）**：每轮 `/v1/responses`
-  回應完成後，网关把该轮的 input 与 output 存进进程内暫存（按 response id 索引）。
-  下一轮帶 `previous_response_id` 时，网关沿鏈重組完整 input 再送上游——客户端无需
-  自己维护历史，链式续接不再回 400，也不会失忆。新回應有自己的 id，可继续链接。
-  - **暫存上限**：默认 TTL 24 小时、每个进程最多 500 轮，可用环境变量调整：
+  响应完成后，网关把该轮的 input 与 output 存进进程内暂存（按 response id 索引）。
+  下一轮带 `previous_response_id` 时，网关沿链重组完整 input 再送上游——客户端无需
+  自己维护历史，链式续接不再回 400，也不会失忆。新响应有自己的 id，可继续链接。
+  - **暂存上限**：默认 TTL 24 小时、每个进程最多 500 轮，可用环境变量调整：
     - `DEEPAI2API_HISTORY_TTL_HOURS`（默认 `24`）
     - `DEEPAI2API_HISTORY_MAX_ENTRIES`（默认 `500`）
-  - **有效上下文上限（按模型實測值，避免上游靜默丟歷史）**：2026-11-20 把 11 個
-    免費模型全部實測（純透傳 + 唯一隨機 ASCII 階梯，附多輪對照），有效窗口按模型查表：
-    - **9 個免費模型**：`glm-5.3-flash`、`deepseek-v4.1-flash`、`qwen-3.8-flash`、
+  - **有效上下文上限（按模型实测值，避免上游静默丢历史）**：2026-11-20 把 11 个
+    免费模型全部实测（纯透传 + 唯一随机 ASCII 阶梯，附多轮对照），有效窗口按模型查表：
+    - **9 个免费模型**：`glm-5.3-flash`、`deepseek-v4.1-flash`、`qwen-3.8-flash`、
       `minimax-m3.1-flash`、`muse-ember`、`solar-mini-4`、`gpt-6-luna`、
-      `mimo-2.6-pro`、`deepai-cyber` → **320,000**（等於標示值，不再人為砍到 120k）。
-    - **`glyph-cluster` → 256,000**（260k 完整，320k 被上游硬拒絕 400，目錄標 256k 一致）。
-    - **`mimo-2.6-flash` → 140,000**（140k 完整，170k 起上游「靜默截斷」：
+      `mimo-2.6-pro`、`deepai-cyber` → **320,000**（等于标称值，不再人为砍到 120k）。
+    - **`glyph-cluster` → 256,000**（260k 完整，320k 被上游硬拒绝 400，目录标 256k 一致）。
+    - **`mimo-2.6-flash` → 140,000**（140k 完整，170k 起上游「静默截断」：
       `prompt_tokens` 掉到 5,296 ≈ 3%；上限落在 140k–170k，保守取 140k）。
-    - 未知／付費模型 → `min(標示值, 320,000)`，不再一律硬壓 120k。
-    - **請求體字節閘門（2026-11-22，issue #7）**：上游真正的懸崖是**請求體約 196 KB**，
-      不是 token 數 —— 第三方網關交叉實測：195,809 B 完整讀入，196,811 B 起上游靜默丟掉開頭
-      （system / 最初幾輪），`usage.prompt_tokens` 釘在 ~40k。目錄標示 320k 在純英文下
-      （~4.2 B/token）要 ~512 KB 才會被本包的 token 估算觸發，攔不住，所以重放另加一道
-      `DEEPAI2API_CONTEXT_BODY_BYTES`（默認 `196608`，`0`／負數關閉）：超限時同樣走上面兩條
-      路徑（`truncation:auto` 裁剪或 400 明確報錯）。
-    - `/v1/models` 的 `deepai` 元信息因此新增 **`effective_context_window`**（按模型實測上限）與
-      **`context_body_bytes`**（字節閘門的值）；`context_window` 仍是上游標稱值，不篡改，
-      方便客戶端／腳本自行取用真實上限。
-    - 網關重放時若超過各模型的有效窗口，先由網關裁剪並在 input 留下
-      「中間歷史已省略」標記，也不讓上游偷偷砍歷史。
-    - **環境變數覆寫**（排查／臨時調整用）：
-      - `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW`：全域覆寫（舊行為保留）。如 `64000`；
-        設 `0`／負數關閉上限。優先權最高。
-      - `DEEPAI2API_CONTEXT_WINDOWS`：按模型 JSON 覆寫，例如
-        `{"mimo-2.6-flash":140000,"glm-5.3-flash":320000}`（值 `0`／負數 = 該模型不設上限，
-        JSON 格式錯誤則忽略）。優先權低於全域覆寫、高於內建實測表。
-    - 單發探測（不鏈式）實測：唯一隨機 ASCII 160,000 bytes → 上游
-      `input_tokens=100,761`（比值約 1.59 tokens/byte）；重複填充會被前綴快取，
-      `input_tokens` 不可作為窗口判斷依據。
-  - **自動上下文壓縮（`truncation`）**：重放整條鏈後若超過有效窗口（見上）：
-    - `"truncation":"auto"`：網關自動裁掉最舊的**中段**輪次（保留開頭系統/首則訊息
-      與最近的可容納範圍，並插入一則「中間歷史已省略」說明），照常送上游。
-    - 未設或 `"default"`：回明確 400 `invalid_request_error`，訊息寫明 token 估算與
-      有效窗口/標示值，並提示「請由客戶端壓縮歷史，或改用 `truncation:auto`」。
-      **绝不靜默砍歷史**——那正是「失憶」的根源。
+    - 未知 / 付费模型 → `min(标称值, 320,000)`，不再一律硬压 120k。
+    - **请求体字节闸门（2026-11-22，issue #7）**：上游真正的悬崖是**请求体约 196 KB**，
+      不是 token 数 —— 第三方网关交叉实测：195,809 B 完整读入，196,811 B 起上游静默丢掉开头
+      （system / 最初几轮），`usage.prompt_tokens` 钉在 ~40k。目录标称 320k 在纯英文下
+      （~4.2 B/token）要 ~512 KB 才会被本包的 token 估算触发，拦不住，所以重放另加一道
+      `DEEPAI2API_CONTEXT_BODY_BYTES`（默认 `196608`，`0`/负数关闭）：超限时同样走上面两条
+      路径（`truncation:auto` 裁剪或 400 明确报错）。
+    - `/v1/models` 的 `deepai` 元信息因此新增 **`effective_context_window`**（按模型实测上限）与
+      **`context_body_bytes`**（字节闸门的值）；`context_window` 仍是上游标称值，不篡改，
+      方便客户端 / 脚本自行取用真实上限。
+    - 网关重放时若超过各模型的有效窗口，先由网关裁剪并在 input 留下
+      「中间历史已省略」标记，也不让上游偷偷砍历史。
+    - **环境变量覆写**（排查 / 临时调整用）：
+      - `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW`：全局覆写（旧行为保留）。如 `64000`；
+        设 `0`/负数关闭上限。优先级最高。
+      - `DEEPAI2API_CONTEXT_WINDOWS`：按模型 JSON 覆写，例如
+        `{"mimo-2.6-flash":140000,"glm-5.3-flash":320000}`（值 `0`/负数 = 该模型不设上限，
+        JSON 格式错误则忽略）。优先级低于全局覆写、高于内置实测表。
+    - 单发探测（不链式）实测：唯一随机 ASCII 160,000 bytes → 上游
+      `input_tokens=100,761`（比值约 1.59 tokens/byte）；重复填充会被前缀缓存，
+      `input_tokens` 不可作为窗口判断依据。
+  - **自动上下文压缩（`truncation`）**：重放整条链后若超过有效窗口（见上）：
+    - `"truncation":"auto"`：网关自动裁掉最旧的**中段**轮次（保留开头系统 / 首条消息
+      与最近的可容纳范围，并插入一条「中间历史已省略」说明），照常送上游。
+    - 未设或 `"default"`：回明确 400 `invalid_request_error`，消息写明 token 估算与
+      有效窗口 / 标称值，并提示「请由客户端压缩历史，或改用 `truncation:auto`」。
+      **绝不静默砍历史**——那正是「失忆」的根源。
     - token 估算：ASCII 按 ~1.6 bytes/token、非 ASCII 按 ~1 token/字粗估
-      （實測與上游 `input_tokens` 偏差在 ±30% 內）；只在上限判斷時計算，
-      正常情況零額外開銷。
-  - **生命周期**：进程内存储，**重启后历史清空**。重启后客户端若仍帶旧的
+      （实测与上游 `input_tokens` 偏差在 ±30% 内）；只在上限判断时计算，
+      正常情况零额外开销。
+  - **生命周期**：进程内存储，**重启后历史清空**。重启后客户端若仍带旧的
     `previous_response_id`，网关找不到记录会回 400 `unsupported_parameter`——
     此时客户端应重新发送完整 `input`（或在重启后先开新对话）。
   - 仍**不支持**：`conversation`（服务端会话）与 `input` 里的 `item_reference`
@@ -274,12 +274,12 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
   `previous_response_id` / `conversation` 能否续接取决于上游
   （2026-11-19 该模型持续 429，尚未验证；桌面端自身从不使用链式续接）。
 
-**受益的客户端用法**：任何在「同一視窗」连续多轮、且依赖服务端状态的 Responses 客户端
+**受益的客户端用法**：任何在「同一窗口」连续多轮、且依赖服务端状态的 Responses 客户端
 （典型是 Claude Code / Codex 经反代、magpie 插件反代）——现在可以放心用
 `previous_response_id` 续接，不必每轮重发整段历史。非链式用法（每轮 `input` 直接带
-完整历史）行为不变，不会回歸。
+完整历史）行为不变，不会回归。
 
-排障：請求日志（控制台日志页「消息」列 / `<数据文件>-logs.jsonl` 的 `messages`、
+排障：请求日志（控制台日志页「消息」列 / `<数据文件>-logs.jsonl` 的 `messages`、
 `system` 字段）记录每次请求回喂的消息条数与是否带系统提示，不含正文——
 链式续接时该条数会随轮次增长，说明历史确实被重放。
 
@@ -440,21 +440,22 @@ print(client.chat.completions.create(
 | 变量 | 说明 |
 | --- | --- |
 | `DEEPAI_API_KEY` | 直接添加一个上游账号（可选） |
+| `DEEPAI_API_KEY_NAME` | 配合 `DEEPAI_API_KEY` 指定该账号展示名称（可选） |
 | `DEEPAI_MACHINE_ID` | 覆盖机器指纹原始 UUID（容器部署必填） |
 | `DEEPAI2API_MASTER_KEY` | 状态文件加密主密钥（64 位 hex / base64，32 字节），留空则明文；写在 `.env` 即可，启动时自动加载 |
 | `DEEPAI_API_ORIGIN` | 覆盖上游地址（自建测试） |
 | `DEEPAI_PROOF` | `X-DeepAI-Code-Proof` 的生成方式：`off`（默认）/ `random`（协议面对齐，32 位随机 hex）/ `helper`（调真 helper 产出真实自证） |
-| `DEEPAI_PROOF_HELPER` | `helper` 模式的二进制绝对路径（桌面端自带 `resource-monitor`，缺失/超时/输出不合规时省略该头） |
+| `DEEPAI_PROOF_HELPER` | `helper` 模式的二进制绝对路径（桌面端自带 `t3-resource-monitor`，缺失/超时/输出不合规时省略该头） |
 | `DEEPAI2API_ADMIN_PASSWORD` | 管理密码（控制台 / 管理接口） |
-| `PROXY_POOL` | 推理代理池（逗号或换行分隔完整 URL；入池时按账号轮询分配） |
+| `PROXY_POOL` | 推理代理池（逗号或换行分隔完整 URL；入池时按账号轮询分配；兼容旧别名 `DEEPAI_REGISTER_PROXY_POOL`） |
 | `PROXY_POOL_FILE` | 代理池文件（每行一个） |
 | `DEEPAI2API_ENV_FILE` | 指定 `.env` 路径 |
 | `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.53 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
-| `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` 伺服端歷史暫存存活小時數（默认 `24`） |
-| `DEEPAI2API_HISTORY_MAX_ENTRIES` | `/v1/responses` 伺服端歷史暫存最多輪次（默认 `500`） |
-| `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | 重放有效上下文上限的全域覆寫（优先級最高；默认按模型查表，見上方上下文契約；`0`/負數關閉） |
-| `DEEPAI2API_CONTEXT_WINDOWS` | 按模型覆寫有效上下文上限，JSON 物件如 `{"mimo-2.6-flash":140000}`（值 `0`/負數 = 該模型不設上限；格式錯誤忽略） |
-| `DEEPAI2API_CONTEXT_BODY_BYTES` | 單次請求體安全上限（字節，默認 `196608` ≈ 192 KiB）：上游實測約 196 KB 起靜默截斷開頭（issue #7）；`0`/負數關閉 |
+| `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` 服务端历史暂存存活小时数（默认 `24`） |
+| `DEEPAI2API_HISTORY_MAX_ENTRIES` | `/v1/responses` 服务端历史暂存最多轮次（默认 `500`） |
+| `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | 重放有效上下文上限的全局覆写（优先级最高；默认按模型查表，见上方上下文契约；`0`/负数关闭） |
+| `DEEPAI2API_CONTEXT_WINDOWS` | 按模型覆写有效上下文上限，JSON 对象如 `{"mimo-2.6-flash":140000}`（值 `0`/负数 = 该模型不设上限；格式错误忽略） |
+| `DEEPAI2API_CONTEXT_BODY_BYTES` | 单次请求体安全上限（字节，默认 `196608` ≈ 192 KiB）：上游实测约 196 KB 起静默截断开头（issue #7）；`0`/负数关闭 |
 | `T3CODE_HOME` / `DEEPAI_CODE_HOME` | 桌面端数据目录 |
 
 ### 诊断工具
@@ -679,78 +680,63 @@ curl -s -X POST localhost:10087/admin/api/checkin   -H "X-Admin-Password: $DEEPA
 
 ```text
 main.go                     装配：参数 → 存储 → 路由 → 信号（不再放业务）
-tasks.go                    后台任务：落盘 / 目录刷新 / 额度守护 + 导入与封存命令
+tasks.go                    后台任务：落盘 / 目录刷新 / 额度守护 / 签到预热 + 导入与封存命令
 env.go                      启动参数与环境变量解析（默认值集中处，对照 §五）
-cmd/probe/                  诊断工具
-internal/deepai/            上游客户端（协议、SSE、机器指纹、凭据导入）
+cmd/probe/                  诊断工具（验证凭据、目录、配额、单次推理）
+internal/model/             核心领域模型与协议常量（Account / Model / Allowance / 车道与错误码）
+internal/configenv/         统一环境变量解析助手（Or / Int / PositiveInt / Bool）
 internal/envfile/           .env 加载（启动时生效）
-internal/registry/          模型目录解析与别名
-internal/store/             状态持久化 + 账号池调度（拆分后单文件 ≤400 行）
-  ├─ store_open.go         Open / Save / 落盘快照 / 原子写
-  ├─ store_accounts.go     账号 CRUD / 分页 / 调度入口
-  ├─ store_keys.go         网关密钥
-  ├─ store_models.go       模型目录 / 机器指纹 / 设置
-  ├─ store_telemetry.go    统计与日志查询
-  ├─ reseal.go             -seal：存量明文（含历史日志）封存
-  └─ state_seal.go         AES-256-GCM 信封 / 密钥指纹
-internal/proxy/             代理池（轮询 / 脱敏标签 / 文件读取）
-internal/pool/              选号策略（分组轮询 / 配额判定 / 冷却窗口），不依赖 Store 即可测
-internal/parallel/          有界并发扇出（并发上限 / ctx 取消 / 按下标回填）
-internal/retry/             退避重试（阈值 / 抖动 / 不可重试错误判定）
+internal/jsonx/             JSON 宽松取值工具
+internal/logx/              标准库 log 接管为 JSONL（slog）
+internal/machine/           跨平台机器指纹采集（SMBIOS / MachineGuid / IOPlatformUUID）
+internal/sse/               纯 SSE 帧读取与写出
 internal/httpx/             纯 HTTP 工具与中间件（JSON 响应 / 错误信封 / 解码 / gzip / ETag）
-internal/gateway/           协议转换层：字段映射 + 用量解析，不依赖 HTTP / store / 号池
-  ├─ anthropic_types.go    Anthropic 请求模型（Messages / tools）
-  ├─ anthropic_translate.go Anthropic ⇄ Chat 双向字段映射
-  ├─ anthropic_stream.go   流式内容块管理器（thinking / text / tool_use）
-  ├─ responses_translate.go Responses ⇄ Chat 字段映射
-  └─ usage.go              Usage + 上游用量解析 + JSON 宽松取值
-internal/server/            HTTP 路由、流式收发、控制台（装配层）
-  ├─ chat.go                OpenAI Chat Completions（透传 + 归一化）
-  ├─ anthropic.go           Anthropic Messages 入口
-  ├─ responses.go           Responses API 入口（透传 / Chat 合成）
-  ├─ responses_stream.go    Responses 流事件生成器（写 sseWriter，故留在本包）
-  ├─ upstream.go            openModel：选号 / 占槽 / 失败换号 / 错误分类
-  ├─ accounts.go            账号槽位、并发上限、准入排队
-  ├─ models.go              模型目录解析与别名回落
-  ├─ sse.go                SSE 写出与 [DONE]
-  ├─ reqlog.go             单请求埋点与统计落盘
-  ├─ probe.go               额度探测（按需 / 守护 / checkin 分批）
-  ├─ extensions.go          配额、用量、搜索、语音
-  ├─ login.go               浏览器登录（RFC 8252 本机回调）
-  ├─ admin_accounts.go      账号管理入口：GET 分页 / POST 按 action 分发
-  ├─ admin_actions.go       10 个 action，各自一个最小请求结构体
-  ├─ gateway_alias.go       给 gateway 的包内短名（类型别名，迁移期兼容）
-  ├─ web.go                 控制台资源路由白名单（资源本体在 web/ 包）
-  └─ web/                   控制台静态包（assets.go：go:embed + ETag + CSP）
-       ├─ index.html        页面标记（301 行）
-       ├─ style.css         样式（设计令牌 + 布局）
-       ├─ js/app.js         装配层：取数 / URL 状态 / 启动顺序（231 行）
-       ├─ js/events.js      事件接线：导航 / 顶栏 / 筛选 / 排序 / 语言 / 脱敏
-       ├─ js/theme.js       主题、侧边栏收起、移动端抽屉
-       ├─ js/pager.js       账号分页控件（页码 / 每页条数）
-       ├─ js/i18n.js        字典 + 文本替换（零依赖）
-       ├─ js/format.js      纯格式化（零依赖）
-       ├─ js/state.js       共享可变 UI 状态（分页游标）
-       ├─ js/dom.js         DOM 助手 + 行内菜单
-       ├─ js/table.js       表头排序状态与纯函数
-       ├─ js/api.js         管理接口调用（鉴权 / 错误归一 / 去重 / 超时重试）
-       ├─ js/ui.js          toast
-       ├─ js/actions.js     账号 / 密钥变更 + 配额探测（刷新通过 setReload 注入）
-       └─ js/render/        四个渲染模块：accounts / keys / logs / settings
+internal/proxy/             代理池（解析 / 轮询 / 脱敏标签 / 文件读取 / 出口冷却健康表）
+internal/credimport/        桌面端凭据读取、手工 Key 与注册入池构造
+internal/deepai/            上游客户端（协议头、Proof 自证、签到、SSE、/exchange/v2/、aliases.go）
+internal/registry/          模型目录解析与别名
+internal/pool/              纯选号策略（分组轮询 / 配额判定 / 冷却窗口），不依赖 Store
+internal/accountview/       账号列表过滤 / 排序 / 分页投影
+internal/store/             状态持久化（store_open / accounts / keys / models / telemetry / settings / reseal / state_seal）
+internal/poolsvc/           号池运行时服务（并发槽位 / 探测去重 / 会话粘性 / 额度复探 / 连接预热）
+internal/guard/             安全防护（按密钥限流、管理口令防爆破退避、CORS / 同源校验）
+internal/observe/           可观测性（进程内直方图、Prometheus /metrics 导出、访问日志中间件）
+internal/respstate/         /v1/responses 服务端历史暂存、检查点链式重放、有效窗口与字节闸门
+internal/gateway/           协议转换层（Anthropic ⇄ Chat / Responses ⇄ Chat / 用量解析），零 HTTP 依赖
+internal/server/            HTTP 路由、流式收发、控制台管理接口（装配层）
+  ├─ server.go / request.go / upstream.go / upstream_policy.go / lane.go / shape.go / bodycap.go
+  ├─ chat.go / anthropic.go / responses.go / responses_stream.go / stream.go / idle.go / extensions.go
+  ├─ admin.go / admin_api.go / admin_accounts.go / admin_actions.go / login.go / version.go
+  ├─ proxyhealth.go / assignpool.go / warmcheckin.go / reqlog.go / observability.go / web.go
+  └─ web/                   控制台静态资源包（assets.go：go:embed + ETag + CSP）
+       ├─ index.html / login.html / style.css / favicon.ico / apple-touch-icon.png
+       ├─ js/app.js / events.js / overview.js / api.js / actions.js / oauth.js / settings-form.js
+       ├─ js/dom.js / dialog.js / ui.js / theme.js / theme-boot.js / pager.js / table.js / state.js / format.js / version.js / login.js
+       ├─ js/i18n.js + js/i18n/（core.js / dict-shell.js / dict-pages.js）
+       └─ js/render/        四个表格/表单渲染模块：accounts / keys / logs / settings
 ```
 
 分层原则：
 
-- **`deepai`** 只关心上游协议（路径、请求头、错误语义、SSE），不知道号池存在；
-- **`store`** 只负责状态与调度（持久化、分组、失败换号、配额判定），不发网络请求；
-- **`server`** 只做协议转换与鉴权，账号选择一律通过 `Store`；
-
-这样上游协议变动只影响 `deepai`，调度策略变动只影响 `store`，
-测试可以分别对着假上游和临时状态文件跑。
+- **`model` / `httpx` / `sse` / `machine` / `configenv` / `jsonx` / `logx`** 是零内部依赖叶子包；
+- **`deepai`** 只关心上游协议（路径、请求头、Proof、签到与错误语义），不知道号池存在；
+- **`store`** 只负责持久化与配置归一化校验，**`pool` / `poolsvc`** 负责选号与运行时槽位；
+- **`gateway` / `respstate` / `guard` / `observe`** 各自独立可测，不反向依赖 `internal/server`（由 `scripts/lint.sh` 与 CI 门禁强校验）。
 
 ---
 
 ## 九、部署（Docker）
+
+**方式一：直接拉取 GHCR 预构建多架构镜像（推荐，v0.1.31 起由 `.github/workflows/image.yml` 自动构建 `linux/amd64` + `linux/arm64`）**：
+
+```bash
+sudo install -m 600 /dev/null /etc/deepaicode2api.env   # 机密（账号 / 口令 / 代理 / 机器指纹）
+DEEPAI2API_IMAGE=ghcr.io/2951461586/deepaicode2api-gw:latest \
+  docker compose up -d --no-build
+# 或固定某个 tag，工作站换镜像见 scripts/deploy-workstation.sh
+```
+
+**方式二：本机源码构建与单机回滚（`scripts/deploy.sh`）**：
 
 ```bash
 docker build -t deepaicode2api .
@@ -762,13 +748,8 @@ docker run -d --name deepaicode2api \
   -v $PWD/data:/data \
   -e DEEPAI2API_DATA_PATH=/data/deepaicode2api-data.json \
   deepaicode2api
-```
 
-**长期部署建议用 `scripts/deploy.sh`**（build → 不可变 tag → up → 等健康检查）：
-
-```bash
-sudo install -m 600 /dev/null /etc/deepaicode2api.env   # 机密（账号 / 口令 / 代理 / 机器指纹）
-sh scripts/deploy.sh v0.1.13                            # 部署；失败会打印日志并给出回滚命令
+sh scripts/deploy.sh v0.1.31                            # build → 不可变 tag → up → 健康检查
 DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜像
 ```
 
@@ -777,10 +758,9 @@ DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜�
 - 容器自带 `healthcheck`（镜像内 `wget /healthz`，30s 一次）与 `mem_limit: 512m`；
   之前没有 healthcheck，进程假死时 `unless-stopped` 永远不会重启（2026-11-22 线上复盘）；
 
-> `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.52）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
-> 2026-11-18 是「只有 7」，2026-11-19 已放宽成「≤7 全通过、8 及以上 426
-> `lane_version_unsupported`」（见 `docs/recon.md` §3）。发旧车道**仍能跑通**，
-> 所以判断协议是否跟进要看 `/theos` 回的 `lane_version`（控制台概览的「上游车道」）。
+> `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.53）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
+> 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，**2026-11-28 实测 7 已返回 426，仅 8 通过**（见 `docs/recon.md` §3）。
+> 判断协议是否跟进要看 `/theos` 回的 `lane_version`（控制台概览的「上游车道」）。
 > `X-DeepAI-Code-Machine` 仍是计量模型的必需头：缺失时返回 `400 machine_required`。
 > 容器里通常读不到宿主机的 SMBIOS UUID，因此 `DEEPAI_MACHINE_ID` 在容器部署时**必填**。
 > 填桌面端所在机器的原始 UUID 即可复用同一份每日免费额度。
@@ -845,7 +825,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   `/v1/messages` 保持透明代理，超限只在日志里打 `body_bytes` / `body_near_cap`——
   客户端仍应对长会话自行压缩历史；
 - `X-DeepAI-Code-Theos` 发 `8`（0.3.52 起；0.3.41–0.3.50 是 7）。上游门槛可能放宽，也可能收窄成窗口：2026-11-19 实测 ≤7 全通过、
-  8 及以上 426，此时旧车道「能用」并不代表车道是对的 —— 与上游当前车道的差异由
+  2026-11-25 变为 7 / 8 窗口、2026-11-28 实测 7 已返 426 仅 8 通过；与上游当前车道的差异由
   `/theos` 的 `lane_version` 观测（`Server.UpstreamLane` / `LaneDrift`，控制台概览可见）；
 - 心跳 `X-DeepAI-Code-Beacon` 的 `v=` 必须是当前客户端版本（现为 **0.3.53**，见 `deepai.AppVersion`）；`pi=` 在 0.3.30 起是可选的，但发了不会错；
 - 车道探测结果由**当前构建**验证过（`Settings.LaneBuild == deepai.LaneVersion`）时无条件信任，即使它比编译值旧；否则按 `max(存储值, 编译值)` 取较新值。探测序列从编译期车道开始，**不能先试旧车道**；
@@ -890,8 +870,8 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   2026-11-13 线上实测签到阻塞 292 次、均值 4.8s、53 次顶到 10s，是首包延迟的
   主要来源；下调到 2000 可显著改善延迟（代价：这次请求可能带着旧 nonce 发出，
   下一轮继续补，不会失败）；
-- **签到预热**（v0.1.13 起）：后台每 45s 扫一遍号池，把「到期」的 `/theos`
-  在请求路径之外消化掉（每轮最多 4 个号、2 并发，失败静默）。热路径仍然调
+- **签到预热**（v0.1.13 起，v0.1.25 调整）：后台每 30s 扫一遍号池，把「到期」的 `/theos`
+  在请求路径之外消化掉（每轮最多 8 个号、2 并发、单次 20s 预算、连续失败 2m–20m 退避）。热路径仍然调
   `EnsureCheckIn`（nonce 回传语义不变），但因为刚回传过，绝大多数会直接返回；
   2026-11-22 线上体检发现 37 小时里 940 次请求被签到阻塞（最长吃满 10s 预算）；
 - **出口代理冷却**（v0.1.13 起）：传输失败（代理 504 / EOF / 超时）按代理串记账，
@@ -969,23 +949,26 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
 | --- | --- | --- |
 | `README.md` | 总览、接口、参数、验收基线与已知坑（本文） | 维护中 |
 | `README.en.md` | 上面这份的完整英文翻译（新增 2026-11-22） | 维护中（与中文版同步） |
-| `docs/recon.md` | 逆向速查：上游端点、请求头、错误语义、复现命令（替代 HAR） | 维护中（最近复核 2026-11-22） |
-| `docs/changes.md` | 2026-11 的改造记录：根因、决策与验收（§71–§77 是最新一轮） | 维护中 |
+| `docs/recon.md` | 逆向速查：上游端点、请求头、错误语义、复现命令（替代 HAR） | 维护中（最近复核 2026-11-27） |
+| `docs/changes.md` | 2026-11 的改造记录：根因、决策与验收（最新到 §101） | 维护中 |
 | `docs/lessons.md` | **工程经验沉淀**：十批压测 → 可复用规则 + 改动前检查清单 | 维护中 |
 | `docs/performance.md` | 压测数据与优化方案：单号 E2E、阶段分解、P0/P1/P2 收益测算 | 维护中（数据快照 2026-11-10） |
 | `docs/pi-lens.md` | 本仓的 pi-lens 配置说明：关了什么、为什么、怎么验证与恢复 | 维护中 |
-| `docs/model-fingerprint-2026-11-10.md` | 号池模型指纹实测（11-10 全量 + 11-11 / 11-24 / 11-25 三轮补测，判据与复现命令） | 历史快照：目录已变 28 个；11-25 复测得出「只能用同一轮 3/3 家族比较」的口径 |
+| `docs/server-split-plan.md` | `internal/server` 拆包与架构边界治理方案（PR-1–PR-4） | 历史：已实施（边界门禁已入 CI） |
+| `docs/model-fingerprint-2026-11-27.md` | 2026-11-27 全量 28 模型指纹一轮记录（fpd） | 历史快照 |
+| `docs/model-fingerprint-2026-11-27-free.md` | 2026-11-27 免费模型指纹重复性验证（12/12 漂移） | 历史快照 |
+| `docs/model-fingerprint-2026-11-10.md` | 号池模型指纹实测（11-10 全量 + 11-11 / 11-24 / 11-25 三轮补测，判据与复现命令） | 历史快照 |
 | `docs/optimization-plan.md` | 首轮扫描的完整优化方案 | 历史：已全部实施 |
 | `docs/optimization-plan-r2.md` | 第二轮扫描（写放大 / 控制台 / 复探）的方案与收益测算 | 历史：已实施 |
-| `docs/assets/` | 项目图标：`logo.png`（512，README 用）/ `logo.ico`（16–256 多尺寸，Windows 用）；控制台的 `/favicon.ico` 是同一份（见 `docs/changes.md` §58） |
-| `.env.example` | 全部可配置项与说明 |
-| `Makefile` | `make build / test / test-race / lint / cover` |
+| `docs/assets/` | 项目图标：`logo.png`（512，README 用）/ `logo.ico`（16–256 多尺寸，Windows 用）；控制台的 `/favicon.ico` 是同一份（见 `docs/changes.md` §58） | 维护中 |
+| `.env.example` | 全部可配置项与说明 | 维护中 |
+| `Makefile` | `make build / test / test-race / lint / cover` | 维护中 |
 
 ## 十二、License
 
 MIT。本项目仅复刻本机已登录客户端的调用链路，请遵守 DeepAI 的服务条款。
 
-> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
+> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
 > 车道头与签到旁边加了一段注释，援引 DeepAI ToS 第 4 条，明写这些请求头与签到是
 > 「DeepAI Code 应用自识别用」，**不允许复制进其它客户端**。本项目只是复用本机
 > 已登录客户端的既有链路、面向自己的账号，不做分发或代运营；如果你要把这套头
