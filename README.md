@@ -44,9 +44,9 @@
 
 ## 一、逆向结论
 
-DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.53**，车道 8；
-0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 的 wire protocol 逐项比对：
-**0.3.41 抬了车道（6 → 7），0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 协议面零变更（车道仍 7），0.3.50 的 agent 运行时迁移（pi → dsh）不碰请求头 / 指纹 / 签到 / 推理端点 / 请求体字段，0.3.52 把车道抬到 8（7 → 8）并新增自证头 `X-DeepAI-Code-Proof`——除此之外请求头集合、指纹、签到形态、推理端点、请求体仍逐字未变；**0.3.53 是纯客户端可靠性轮，协议面再次零变更（车道仍 8、6 个头、Proof 输入、心跳、PKCE、机器指纹、请求体全部逐字符相同）**；
+DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.54**，车道 8；
+0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 的 wire protocol 逐项比对：
+**0.3.41 抬了车道（6 → 7），0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 协议面零变更（车道仍 7），0.3.50 的 agent 运行时迁移（pi → dsh）不碰请求头 / 指纹 / 签到 / 推理端点 / 请求体字段，0.3.52 把车道抬到 8（7 → 8）并新增自证头 `X-DeepAI-Code-Proof`——除此之外请求头集合、指纹、签到形态、推理端点、请求体仍逐字未变；0.3.53 与 0.3.54 均为客户端可靠性/界面轮，协议面再次零变更（车道仍 8、6 个头、Proof 输入与常驻 JSONL helper、心跳、PKCE、机器指纹、请求体全部逐字符相同）**；
 0.3.45 新增的 DeepAI Connect（`/connect/*`、`/sponsored/authorize`、PKCE 登录）与
 0.3.47 的登录指引 / 恢复提示 / 启动与存储错误文案、0.3.48 的启动配对令牌修复与目录权限恢复指引、
 0.3.50 的 DeepSeek / OpenCode 托管 harness 路由、0.3.52 的编排 v2 / ACP provider / harness 运行时探测改动，
@@ -70,7 +70,7 @@ DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.
 | 语音转写 | `POST https://api.deepai.org/speech_to_text`（字段 `voiceRecording`） |
 | 联网搜索 | `POST https://api.deepai.org/deepai_code/web_search` |
 | **鉴权** | 请求头 `Api-Key: <apiKey>`（不是 `Authorization`） |
-| 协议头 | `X-DeepAI-Code-Theos: 8`（计费车道版本；0.3.41–0.3.50 为 7，**0.3.52 抬到 8**）。**车道门槛是服务端行为**：2026-11-18 只有 7 通过；2026-11-19 放宽为 ≤7 通过；2026-11-25 窗口为 7 / 8 通过；**2026-11-28 复测 7 已返 426，仅 8 通过**（`docs/recon.md` §3） |
+| 协议头 | `X-DeepAI-Code-Theos: 8`（计费车道版本；0.3.41–0.3.50 为 7，**0.3.52 起抬到 8**）。**车道门槛是服务端行为**：2026-11-18 只有 7 通过；2026-11-19 放宽为 ≤7 通过；2026-11-25 窗口为 7 / 8 通过；**2026-11-28 / 11-30 复测 7 与 9 均返 426，仅 8 通过**（`docs/recon.md` §3） |
 | 自证头 | `X-DeepAI-Code-Proof`（0.3.52 新增，车道 8）：值由随包原生常驻 helper `t3-resource-monitor --attest`（JSONL 一行一答）用本构建密钥算出，`/theos` 送「签到证明」`{n,a,m,i,v}`、模型调用送「请求标签」`{n,b}`（`n` 取最近一次 `/theos` 返回的 `checkIn.nonce`，空 nonce 时省略该头）。网关按 `DEEPAI_PROOF` 三档实现：`off`（默认，不发）、`random`（32 位随机 hex，**只对齐协议面**）、`helper`（常驻进程池调用 `DEEPAI_PROOF_HELPER`，5s 超时/异常自动重启，失败则省略该头） |
 | 进程实例 | `X-DeepAI-Code-Instance: <32 位 hex>`（每个出口代理随机一次，随该代理的所有 JSON 请求发出；桌面端是每进程一次） |
 | 签到 | `/theos` 响应带 `check_in:{nonce, seconds}`；下次 `/theos` 回传 `X-DeepAI-Code-Check-In` 与 `X-DeepAI-Code-Beacon: v=…;up=…;pi=0\|1`（`focus` 只在焦点状态已知时才追加） |
@@ -78,7 +78,7 @@ DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.
 | 会话粘性 | `X-Session-Affinity`（body 里的 `prompt_cache_key` 也会被上游使用）；网关另把它绑定到具体账号，让同一会话的前缀缓存留在同一个号上（见 §十） |
 | 容量拒绝 | `409 {"error":{"code":"session_busy"}}` + `Retry-After` |
 | 账号策略 | `403 social_login_required`：0.3.19 的阶段性收窄，2026-11-09 复测已解除；网关仍按 `blocked` 终态处理（见 `docs/recon.md` §4.1） |
-| 浏览器登录 | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256`（`SignInURL` 域名钉死 `api.deepai.org`）→ 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/`（带 `code_verifier`，404 时自动回退 `/exchange/`，409/5xx 自动退避重试）。PKCE 与 0.3.45–0.3.53 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
+| 浏览器登录 | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256`（`SignInURL` 域名钉死 `api.deepai.org`）→ 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/`（带 `code_verifier`，404 时自动回退 `/exchange/`，409/5xx 自动退避重试）。PKCE 与 0.3.45–0.3.54 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
 
 ### 1.2 上游本身就是 OpenAI 兼容的
 
@@ -450,7 +450,7 @@ print(client.chat.completions.create(
 | `PROXY_POOL` | 推理代理池（逗号或换行分隔完整 URL；入池时按账号轮询分配；兼容旧别名 `DEEPAI_REGISTER_PROXY_POOL`） |
 | `PROXY_POOL_FILE` | 代理池文件（每行一个） |
 | `DEEPAI2API_ENV_FILE` | 指定 `.env` 路径 |
-| `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.53 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
+| `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.54 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` 服务端历史暂存存活小时数（默认 `24`） |
 | `DEEPAI2API_HISTORY_MAX_ENTRIES` | `/v1/responses` 服务端历史暂存最多轮次（默认 `500`） |
 | `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | 重放有效上下文上限的全局覆写（优先级最高；默认按模型查表，见上方上下文契约；`0`/负数关闭） |
@@ -759,7 +759,7 @@ DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜�
 - 容器自带 `healthcheck`（镜像内 `wget /healthz`，30s 一次）与 `mem_limit: 512m`；
   之前没有 healthcheck，进程假死时 `unless-stopped` 永远不会重启（2026-11-22 线上复盘）；
 
-> `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.53）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
+> `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.54）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
 > 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，**2026-11-28 实测 7 已返回 426，仅 8 通过**（见 `docs/recon.md` §3）。
 > 判断协议是否跟进要看 `/theos` 回的 `lane_version`（控制台概览的「上游车道」）。
 > `X-DeepAI-Code-Machine` 仍是计量模型的必需头：缺失时返回 `400 machine_required`。
@@ -828,7 +828,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
 - `X-DeepAI-Code-Theos` 发 `8`（0.3.52 起；0.3.41–0.3.50 是 7）。上游门槛可能放宽，也可能收窄成窗口：2026-11-19 实测 ≤7 全通过、
   2026-11-25 变为 7 / 8 窗口、2026-11-28 实测 7 已返 426 仅 8 通过；与上游当前车道的差异由
   `/theos` 的 `lane_version` 观测（`Server.UpstreamLane` / `LaneDrift`，控制台概览可见）；
-- 心跳 `X-DeepAI-Code-Beacon` 的 `v=` 必须是当前客户端版本（现为 **0.3.53**，见 `deepai.AppVersion`）；`pi=` 在 0.3.30 起是可选的，但发了不会错；
+- 心跳 `X-DeepAI-Code-Beacon` 的 `v=` 必须是当前客户端版本（现为 **0.3.54**，见 `deepai.AppVersion`）；`pi=` 在 0.3.30 起是可选的，但发了不会错；
 - 车道探测结果由**当前构建**验证过（`Settings.LaneBuild == deepai.LaneVersion`）时无条件信任，即使它比编译值旧；否则按 `max(存储值, 编译值)` 取较新值。探测序列从编译期车道开始，**不能先试旧车道**；
 - 请求体形状拒绝除匹配两版文案外，还兜底 `400 + code=invalid_request_error`；补形状重试仍失败时回传第二个错误；
 - Anthropic `budget_tokens` 按量级映射到 `low/medium/high/xhigh/max`（4k/16k/32k/64k 分界），`output_config.effort` 原样透传；2026-11-15 实测上游接受六档；
@@ -969,7 +969,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
 
 MIT。本项目仅复刻本机已登录客户端的调用链路，请遵守 DeepAI 的服务条款。
 
-> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
+> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
 > 车道头与签到旁边加了一段注释，援引 DeepAI ToS 第 4 条，明写这些请求头与签到是
 > 「DeepAI Code 应用自识别用」，**不允许复制进其它客户端**。本项目只是复用本机
 > 已登录客户端的既有链路、面向自己的账号，不做分发或代运营；如果你要把这套头

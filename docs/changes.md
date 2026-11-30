@@ -11,6 +11,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.1.32 | 102、103 | 客户端 0.3.54 同步复核（wire protocol 零变更，只跟 `AppVersion`）+ 协议细项对齐（Proof 最新 nonce / `/exchange/v2/` 重试 / `SignInURL` 钉死域名 / 常驻 JSONL helper）+ P0–P2 前端可访问性、大文件拆分、Server 瘦身与 12 包覆盖率门禁 + 11-30 免费模型分词器与校准行为指纹双维度实测 |
 | v0.1.31（未发新版） | 101 | 免费模型指纹**重复性**实验：固定同一挑战跑 3 轮，12 个模型全部换冠军（margin 中位 0.18）→ 该工具在本渠道不可用于识别 |
 | v0.1.31（未发新版） | 100 | 发布方式改为「GHCR 镜像 + 换镜像」：Actions 按 tag 构建 amd64/arm64 并推包，服务器只 `docker pull`；顺带记下数据目录属主导致的一次 5 分钟掉线 |
 | v0.1.31 | 99 | 客户端 0.3.53 同步复核：纯可靠性轮，wire protocol **零变更**（车道仍 8、6 个头、Proof 输入、心跳、PKCE、机器指纹、请求体逐字符相同）；只跟 `AppVersion` |
@@ -53,6 +54,8 @@
 
 本文按时间顺序追加，最新条目在最末；下方索引严格倒序（最新在前）：
 
+- 103 2026-11-30 免费模型双维度实测（`lmfpd@latest` 分词器 + 3 样本校准行为指纹，挂 0.3.54 真 helper）：5/5 分词器真身一致、4/4 满样本行为指纹精准命中
+- 102 2026-11-30 客户端 0.3.54 同步复核（wire protocol 零变更）+ 0.3.53/0.3.54 协议细项与 P0–P2 收口（v0.1.32）
 - 101 2026-11-27 免费模型指纹重复性：12/12 都不稳定（不为识别背书）
 - 100 2026-11-27 发布方式改为 GHCR 镜像（不再用 guest agent 传二进制）
 - 99 2026-11-27 客户端 0.3.53 同步复核：纯可靠性轮，wire protocol 零变更（v0.1.31）
@@ -6881,3 +6884,60 @@ agent 现在只承担一条几 KB 的命令，失联时重试几次即可，不�
    这个工具分辨不了，因此不做「渠道偷换模型」的断言。
 4. 采样窗口内上游明显变慢（p50 ≈ 9 s、p95 ≈ 105 s），`--timeout 120` 会大量丢样本，
    必须给到 240。
+
+---
+
+## 102. 2026-11-30 客户端 0.3.54 同步复核 + 协议细项与 P0–P2 收口（v0.1.32）
+
+### 102.1 0.3.53 → 0.3.54 逐模块协议面比对
+
+本机已静默升级至 **DeepAI Code 0.3.54**（`releaseDate: 2026-11-29T06:45:12.215Z`，安装包
+`DeepAI-Code-0.3.54-x64.exe` 587,614,488 B，SHA-512 核验一致），同步清理旧版 587 MB 更新缓存与临时安装包。
+
+对 `0.3.53` 与 `0.3.54` 的 `resources/server.asar`（`apps/server/dist/binCli-Dtkwtgt3.mjs` → `binCli-D7Mg8Ebw.mjs`）做字节级与 `//#region` 模块级 diff：
+
+| 维度 | 实测结论 |
+| --- | --- |
+| `binCli` 模块数 | `1,774 → 1,774`（0 增 0 删），仅 **7 个**模块变动 |
+| 核心协议模块 | `src/deepai/api.ts`、`laneProof.ts`、`DeepAIAccount.ts`、`machineId.ts` **全部逐字节未变** |
+| 请求头与车道 | 仍是同一组 6 个 `X-DeepAI-Code-*` 头，`DEEPAI_LANE_HEADERS` 仍为 `"8"` |
+| 4 个变动的 `src/deepai/*` | `HarnessRouter.ts`（修 `default`/`deepai/default` 路由）、`DeepAIOptionalServices.ts`（广告资格扩展到关联订阅/API Key）、`DeepAIOpenCodeDriver.ts`（`runtimeReady` 守卫）、`localTransport.ts`（本地回环 32 MB 413 提示细化）——均不进上游推理协议 |
+| 请求体构造器 | 顶层 `@earendil-works/pi-ai/dist/api/openai-completions.js` SHA-256 仍为 `f0dd1d00…`；嵌套 `dsh-llm-pi-ai` 内置 `pi-ai` 1.4.0 → 1.5.2（工具参数流式解析与 OpenRouter 成本辅助），不改变 DeepAI 上游字段 |
+| 原生 helper | `t3-resource-monitor.exe` 重新编译（SHA-256 `74c66bad…` → `63d0084a…`），实测 `--attest` JSONL 协议零变更（签出 62 位 hex `/theos` 证明 + 24 位 hex 调用标签） |
+| 2026-11-30 线上实测 | 车道门槛：`7` / `9` 均返 `426`，仅 **`8` 返 `200`**；目录仍 **28 模型**（12 免费 / 16 付费，默认 `glm-5.3-flash`）逐字段零漂移；`api.deepai.org` 与 `api2.deepai.org` 的 `/theos` 对 `v=0.3.53` / `0.3.54` 均 200（`lane_version=8`） |
+
+结论：**wire protocol 零变更**，只需同步 `model.AppVersion = "0.3.54"`。
+
+### 102.2 本版（v0.1.32）一并落地项
+
+1. **协议细节对齐（`f44d1df`）**：
+   - `proofCallValue` 改为读取最近一次 `/theos` 下发的 `checkIn.nonce`，空 nonce 时省略 `X-DeepAI-Code-Proof`（不再发空 `n` 或滞后一轮的 `ackedNonce`）；
+   - `ExchangeCode` 在 PKCE 路径优先请求 `/deepai_code/desktop_auth/exchange/v2/`，首轮 404 自动回退 `/exchange/`，409 / 5xx 与瞬时传输错误退避重试最多 2 次；
+   - `SignInURL` 按 `SignInOrigin` 把生产双域名（`api.deepai.org` / `api2.deepai.org`）钉死在 `api.deepai.org`。
+2. **P0 / P1 前端、文档与 CI 收口（`602eb49`）**：
+   - 控制台清除内联 `onclick`、补齐无障碍语义与一次性密钥复制弹窗，概览补出口冷却/自证/加密状态徽标；
+   - `scripts/lint.sh` 扩展前端语法检查至全部 JS 子目录并接入反向依赖边界校验；`scripts/coverage-gate.sh` 覆盖核心包红线；`.env.example` / `docker-compose.yml` / 双语 README 同步收口。
+3. **P2 架构拆分、补测与常驻 Proof helper（`21a82d5`）**：
+   - 拆分 `internal/respstate/history.go`（→ `history/replay/truncate/budget.go`）与 `internal/deepai/client.go`（→ `client/lane/endpoints/oauth.go`）；
+   - 瘦身 `internal/server.Server`（29 字段 7 把裸锁 → 19 字段 1 把裸锁，抽出 5 个零值可用子结构）；
+   - 收敛 `internal/gateway` / `internal/poolsvc` / `cmd/probe` 对 `deepai` 别名依赖（`internal/gateway` 零 `internal/deepai` 依赖）；
+   - 补齐 `internal/logx`（96.3%，纳入 12 包覆盖率红线）与根包单测，新增 `scripts/README.md`；
+   - `DEEPAI_PROOF=helper` 升级为对齐桌面端 `laneProof.ts` 的常驻 JSONL 子进程池（`--attest` 串行一行一答、5s 超时杀进程省略头、异常自动重启、`Server.Close` 调 `CloseProofHelpers` 优雅回收），并在 Windows 实机对接 `0.3.53` 与 `0.3.54` 真 `t3-resource-monitor.exe` 验通 80+ 次线上请求单 PID 复用与停服 0 残留。
+
+---
+
+## 103. 2026-11-30 免费模型双维度实测（`lmfpd@latest` 分词器 + 3 样本校准行为指纹）
+
+为复验 §101 的口径边界，本轮使用本地编译 `21a82d5` 网关（隔离临时状态导入桌面端账号，`DEEPAI_PROOF=helper` 挂载 `0.3.54` 真 `t3-resource-monitor.exe`，全程复用单 PID `8380`），对 5 个不同家族的免费模型（0 Theos 消耗）串行执行 `lmfpd@latest`（[lm.ikale.io](https://lm.ikale.io)）的**确定性分词器探测**（`tokenizer -a cc -p 1 --max-probes 16`）与**满样本行为指纹检测**（`--count 3 -p 1 -a cc -e low --timeout 240`，`shared-detector-v2`）：
+
+| 请求模型 | 原始响应 `model` / `provider` | `lmfpd tokenizer`（零漂移） | `lmfpd detect`（`--count 3`） | 判定 |
+| --- | --- | --- | --- | --- |
+| `glm-5.3-flash` | `glm-5.3-flash` / `null` | `glm-5`（10/10 exact，`0.991`，`Zhipu AI` consistent `1.00`，overhead 34） | `glm-5.3-flash`（3/3，score `3.00`，**概率 85.8%**，top2 `glm-5.3-flashx` 14.0%） | **真身强一致** |
+| `deepseek-v4.1-flash` | `deepseek-v4.1-flash` / `null` | `deepseek-v3`（10/10 exact，`0.991`，`DeepSeek` consistent `1.00`，overhead 52） | `deepseek-v4.1-flash-1017`（3/3，score `3.11`，**概率 96.6%**） | **真身强一致（精准命中 1017）** |
+| `claude-haiku-5-5` | `claude-haiku-5-5` / `null` | Anthropic 闭源分词器（`0.999`，`Anthropic firstParty=true` consistent `0.999`，overhead 46） | `claude-haiku-5.5`（3/3，score `5.50`，**概率 99.999998%**） | **真身极强一致** |
+| `gpt-6-luna` | `gpt-6-luna` / `null` | `o200k`（10/10 exact，`0.991`，`OpenAI firstParty=true` consistent `0.991`，overhead 30） | `gpt-6-luna`（3/3，score `4.04`，**概率 99.99%**） | **真身极强一致** |
+| `qwen-3.8-flash` | `qwen-3.8-flash` / `null` | `qwen3.5`（10/10 exact，`0.991`，overhead 75） | `qwen3.8-max-0902` / `qwen3.8-omni-flash` / `qwen3.8-27b`（2/3 有效降级 partial ranker，top3 全落 `Qwen` 家族） | **家族一致** |
+
+**口径更新**：
+1. 相对 §101（`--count 1` 无校准单样本 + 线上 `proof=random`），升级到 **`--count 3` 校准检测 + 确定性 `tokenizer` 探测**（并配合真实 `0.3.54` helper 自证与已签到单号）后，5/5 模型分词器全部吻合声明厂商、4/4 满样本模型行为指纹以 85.8%–99.999998% 校准概率命中真身（本轮未做 `proof=helper` vs `off` 对照，不据此归因上游是否按 Proof 切换路由）。
+2. 5 个真身模型原始响应均返回 `provider: null`、`id: gen-…`，说明上游已不再在这些路由下发 `provider` 字段，历史把 `provider` 缺失单独当替身判据的口径不再适用。
