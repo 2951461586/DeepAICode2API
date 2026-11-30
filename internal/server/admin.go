@@ -55,6 +55,23 @@ func (s *Server) handleAdminKeys(w http.ResponseWriter, r *http.Request) {
 		if !httpx.DecodeOptionalJSON(w, r, &body) {
 			return
 		}
+		// action=reveal：按需返回单把完整密钥，供控制台复制 / 展开查看（列表仍默认脱敏）。
+		if body.Action == "reveal" {
+			ref := strings.TrimSpace(body.Key)
+			if ref == "" {
+				httpx.WriteErr(w, http.StatusBadRequest, "缺少 key", "invalid_request_error")
+				return
+			}
+			key := s.resolveKeyRef(ref)
+			if !s.keyExists(key) {
+				httpx.WriteErr(w, http.StatusNotFound, "密钥不存在（可能已被删除或吊销）", "not_found_error")
+				return
+			}
+			// 完整凭据不得进入任何代理或浏览器缓存。
+			w.Header().Set("Cache-Control", "no-store")
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "key": key})
+			return
+		}
 		// action=set-group：只改绑定分组（保持密钥值不变）；其余 / 空值仍为新建。
 		if body.Action == "set-group" {
 			key := s.resolveKeyRef(strings.TrimSpace(body.Key))

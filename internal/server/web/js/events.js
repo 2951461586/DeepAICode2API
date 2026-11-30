@@ -174,7 +174,7 @@ function initTopBar(ctx) {
       $("#keyName").value = "";
       secretDialog({
         title: t("已创建密钥"),
-        message: t("完整密钥仅显示一次，请立即复制保存。"),
+        message: t("密钥已创建，可立即复制；之后也能在列表里按需显示或复制。"),
         secret: r.key
       });
       return refresh();

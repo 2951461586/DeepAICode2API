@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -64,6 +65,53 @@ func TestAdminKeysNeverLeakPlaintext(t *testing.T) {
 	// 完整密钥一次都不该出现在响应体里。
 	if strings.Contains(rec.Body.String(), key) {
 		t.Fatal("响应体包含完整密钥")
+	}
+}
+
+// TestAdminKeysReveal 验证按需揭示完整密钥：列表仍脱敏，仅显式 POST action=reveal 返回单把明文且禁止缓存。
+func TestAdminKeysReveal(t *testing.T) {
+	s, key := newTestServer(t, nil)
+
+	// 1) 用列表里的脱敏值按需揭示完整密钥。
+	rec := do(t, s, http.MethodPost, "/admin/api/keys", "", `{"action":"reveal","key":"`+mask(key)+`"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST reveal = %d，期望 200：%s", rec.Code, rec.Body.String())
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q，期望 no-store", cc)
+	}
+	var got struct {
+		OK  bool   `json:"ok"`
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+	if !got.OK || got.Key != key {
+		t.Fatalf("揭示结果 = %+v，期望完整密钥 %q", got, key)
+	}
+
+	// 2) 空 key 返回 400。
+	rec = do(t, s, http.MethodPost, "/admin/api/keys", "", `{"action":"reveal"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("空 key reveal = %d，期望 400", rec.Code)
+	}
+
+	// 3) 不存在的 key 返回 404。
+	rec = do(t, s, http.MethodPost, "/admin/api/keys", "", `{"action":"reveal","key":"sk-not-exists"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("不存在 key reveal = %d，期望 404", rec.Code)
+	}
+
+	// 4) 跨源 POST 必须被同源校验拦截（403）。
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/keys", strings.NewReader(`{"action":"reveal","key":"`+mask(key)+`"}`))
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://evil.example")
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("跨源 reveal = %d，期望 403", rec.Code)
 	}
 }
 

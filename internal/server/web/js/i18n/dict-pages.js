@@ -36,8 +36,8 @@ export const PAGES_DICT = {
     "Credentials are masked; full keys live only in the local state file (mode 0600).",
   "目录由上游":"Catalog comes from upstream",
   "下发；计费为":"; models billed as", "的模型每天有免费 Theos 额度。":"get a daily free Theos allowance.",
-  "密钥已脱敏。完整密钥只在创建时返回一次，请立即保存。":
-    "Keys are masked. A full key is returned only once at creation — save it now.",
+  "密钥默认脱敏展示，可按需点击「显示」或「复制」获取完整密钥。":
+    "Keys are masked by default; click Show or Copy on any row to reveal or copy the full key.",
   "未签发任何密钥时，":"When no key exists, ",
   "允许无密钥调用。":"allows keyless calls.",
   "日志落在":"Logs are written to", "超过":"rotating at", "自动轮转；支持":"and support",
@@ -54,7 +54,10 @@ export const PAGES_DICT = {
   "模型别名不是合法 JSON":"Model aliases is not valid JSON",
   "设置已保存":"Settings saved",
   "已创建密钥":"API key created",
-  "完整密钥仅显示一次，请立即复制保存。":"The full key is shown only once — copy and save it now.",
+  "密钥已创建，可立即复制；之后也能在列表里按需显示或复制。":"API key created — copy it now, or reveal/copy it anytime from the list.",
+  "查看完整密钥":"View full key",
+  "复制失败，请手动复制下方完整密钥。":"Copy failed — copy the full key below manually.",
+  "显示":"Show", "隐藏":"Hide", "复制":"Copy",
   "复制密钥":"Copy key", "关闭":"Close", "密钥已复制":"Key copied",
   "复制失败，已选中密钥，请按 Ctrl+C":"Copy failed; the key is selected — press Ctrl+C",
   "删除密钥":"Delete key",

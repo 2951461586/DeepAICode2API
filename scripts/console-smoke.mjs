@@ -187,7 +187,14 @@ check('renderAccounts 有数据', () => {
   if (el('#accounts').children.length === 0) throw new Error('没有写入数据行');
 });
 check('renderKeys', () => {
-  keys.renderKeys({ keys: [{ key: 'sk-1', name: 'k1', group: 'default', enabled: true, created_at: 0, last_used: 0, requests: 3 }] });
+  keys.renderKeys({ keys: [{ key: 'sk-123...4567', name: 'k1', group: 'default', enabled: true, created_at: 0, last_used: 0, requests: 3 }] });
+  const cell = el('#keys').children[0].children[0];
+  const wrap = cell.children[0];
+  if (!wrap || wrap.className !== 'key-cell') throw new Error('密钥列缺少 .key-cell 容器');
+  if (wrap.children[0].textContent !== 'sk-123...4567') throw new Error('密钥默认应展示脱敏值');
+  if (wrap.children.length !== 3 || wrap.children[1].textContent !== '显示' || wrap.children[2].textContent !== '复制') {
+    throw new Error('密钥行缺少「显示 / 复制」按钮');
+  }
 });
 check('renderLogs', () => {
   logs.renderLogs([{ time: 0, endpoint: 'chat', model: 'm', status: 200, account: 'a', prompt_len: 10, output_len: 20, tokens_in: 1, tokens_out: 2, cost: 0.1 }]);
@@ -466,6 +473,34 @@ check('概览展示出口冷却 / 自证与状态文件加密徽标', () => {
   const seal = el('#acctSealBadge');
   if (!seal.classList.contains('ok')) throw new Error('encrypted=true 徽标应带 ok 类');
   if (!String(seal.textContent || '').includes('已加密')) throw new Error('徽标文案异常：' + seal.textContent);
+});
+
+// issue #8：按需揭示完整密钥走 POST /admin/api/keys {action:"reveal", key}，英文界面按钮文案同步翻译。
+await checkAsync('keyReveal 按需拉取完整密钥且英文按钮不漏中文', async () => {
+  const actions = await load('actions.js');
+  const prevFetch = globalThis.fetch;
+  let seen = null;
+  globalThis.fetch = async (url, init) => {
+    seen = { url, method: init && init.method, body: init && init.body };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, key: 'sk-full-revealed-secret-9999' }) };
+  };
+  try {
+    const full = await actions.keyReveal('sk-ful...9999');
+    if (full !== 'sk-full-revealed-secret-9999') throw new Error('keyReveal 返回值错误：' + full);
+    if (!seen || seen.url !== '/admin/api/keys' || seen.method !== 'POST') throw new Error('keyReveal 请求路径/方法错误');
+    const body = JSON.parse(seen.body);
+    if (body.action !== 'reveal' || body.key !== 'sk-ful...9999') throw new Error('keyReveal 请求体错误：' + seen.body);
+
+    i18n.setLang('en');
+    keys.renderKeys({ keys: [{ key: 'sk-ful...9999', name: 'k1', group: 'default', enabled: true, created_at: 0, last_used: 0, requests: 1 }] });
+    const wrap = el('#keys').children[0].children[0].children[0];
+    if (wrap.children[1].textContent !== 'Show' || wrap.children[2].textContent !== 'Copy') {
+      throw new Error('英文密钥按钮未翻译：' + wrap.children[1].textContent + '/' + wrap.children[2].textContent);
+    }
+  } finally {
+    i18n.setLang('zh');
+    globalThis.fetch = prevFetch;
+  }
 });
 
 if (failures.length) {

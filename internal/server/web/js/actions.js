@@ -51,6 +51,17 @@ export function keySetGroup(key, group){
     .catch(function(e){ toast(t("失败：{msg}", { msg: e.message }), "err"); });
 }
 
+// keyReveal 按需取回单把完整密钥，供列表页「显示」与「复制」使用。
+export function keyReveal(key){
+  return api("/admin/api/keys", {method:"POST", body:{action:"reveal", key:key}})
+    .then(function(r){ return (r && r.key) ? String(r.key) : ""; })
+    .catch(function(e){
+      toast(t("失败：{msg}", { msg: e.message }), "err");
+      if (e && e.status === 404) reload();
+      return "";
+    });
+}
+
 export function checkin(id){
   if (id) {
     toast(t("正在查询上游配额…"));
