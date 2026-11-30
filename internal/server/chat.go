@@ -11,6 +11,8 @@ import (
 	"deepaicode2api/internal/deepai"
 	"deepaicode2api/internal/gateway"
 	"deepaicode2api/internal/httpx"
+	"deepaicode2api/internal/jsonx"
+	"deepaicode2api/internal/respstate"
 )
 
 // handleChatCompletions 是 /v1/chat/completions 的主入口。
@@ -46,6 +48,27 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// 而 OpenAI 规范里缺省等价于 false，两者不一致会导致非流式请求拿到
 	// `data: {...}` 无法解析。
 	payload["stream"] = stream
+
+	// 上下文闸：依模型有效窗口与请求体字节上限裁減 messages。
+	// 预设开启（truncation 未给或 "auto"）；显式 "disabled" 时超限回 400。
+	msgs, _ := payload["messages"].([]any)
+	reserve := 0
+	if n, ok := payload["max_tokens"].(float64); ok && n > 0 {
+		reserve = int(n)
+	}
+	if n, ok := payload["max_completion_tokens"].(float64); ok && n > 0 && int(n) > reserve {
+		reserve = int(n)
+	}
+	allowAuto := jsonx.StrOf(payload["truncation"]) != "disabled"
+	newMsgs, outcome, limitMsg := respstate.EnforceLimits(
+		msgs, model.ID, model.ContextWindow, "", payload["tools"], reserve, allowAuto)
+	switch outcome {
+	case respstate.EnforceTooLong:
+		httpx.WriteErr(w, http.StatusBadRequest, limitMsg, "invalid_request_error")
+		return
+	case respstate.EnforceOK:
+		payload["messages"] = newMsgs
+	}
 	affinity := sessionAffinity(r, payload)
 	group := s.requestGroup(r)
 
