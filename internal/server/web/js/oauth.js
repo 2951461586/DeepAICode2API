@@ -62,10 +62,11 @@ export function initOAuth(opts) {
       $("#oauthId").value = r.session_id;
       $("#oauthCallback").value = "";
       // 登录链接是可复制的绝对地址：换浏览器 / 换机器打开都能完成授权。
+      var openPath = r.open_url || `/login/open?id=${encodeURIComponent(r.session_id)}`;
       try {
-        $("#oauthLink").value = new URL(r.open_url || ("/login/open?id=" + encodeURIComponent(r.session_id)), location.origin).href;
+        $("#oauthLink").value = new URL(openPath, location.origin).href;
       } catch {
-        $("#oauthLink").value = location.origin + (r.open_url || ("/login/open?id=" + encodeURIComponent(r.session_id)));
+        $("#oauthLink").value = `${location.origin}${openPath}`;
       }
       setStatus(t("等待浏览器完成登录…"));
       $("#oauthPanel").classList.remove("hidden");
@@ -98,8 +99,11 @@ export function initOAuth(opts) {
     if (!sid) { toast(t("登录会话已过期，请重新发起。"), "err"); return; }
     setStatus(t("正在用粘贴的回调兑换…"));
     api("/admin/api/login/callback", { method: "POST", body: { session_id: sid, callback: raw } }).then(function (r) {
+      // 粘贴兑换是终态：服务端不论成败都会结束会话（code 一次性、监听关闭），
+      // 这里不停轮询的话，2s 后的那次 poll 必然 404，把真实原因盖成
+      // 「轮询失败：登录会话不存在或已过期」。
+      stop();
       if (r.status === "expired") {
-        stop();
         setStatus(t("登录会话已过期，请重新发起。"));
         return;
       }
@@ -107,11 +111,10 @@ export function initOAuth(opts) {
         setStatus(t("登录失败：{msg}", { msg: r.error || t("未知错误") }));
         return;
       }
-      stop();
       $("#oauthPanel").classList.add("hidden");
       $("#oauthCallback").value = "";
       toast(t("登录成功：{user}", { user: (r.username || "") + (r.is_pro ? " (Pro)" : "") }), "ok");
       refresh();
-    }).catch(function (e) { setStatus(t("兑换失败：{msg}", { msg: e.message })); });
+    }).catch(function (e) { stop(); setStatus(t("兑换失败：{msg}", { msg: e.message })); });
   };
 }

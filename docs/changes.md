@@ -6959,3 +6959,144 @@ agent 现在只承担一条几 KB 的命令，失联时重试几次即可，不�
    - 密钥列默认展示脱敏值，行内直接提供「显示 / 隐藏」与「复制」按钮；
    - 按需取回的完整密钥仅缓存在当前行闭包内，列表重绘自动恢复脱敏；非 HTTPS 环境下剪贴板 API 不可用时自动弹出只读 `secretDialog` 供手动 `Ctrl+C`。
 3. **验证**：补齐后端 `TestAdminKeysReveal`（200 + `no-store` / 400 / 404 / 403 跨源拦截）与前端 `console-smoke.mjs` 第 28 条冒烟（含英文 `Show` / `Copy` 翻译校验）。
+---
+
+## 105. 2026-12-02 客户端 0.3.55 同步复核 + 浏览器登录「轮询失败：会话不存在」定位（未发版）
+
+### 105.1 本机客户端 0.3.54 → 0.3.55（`latest.yml` 判定为更新）
+
+`https://downloads.deepai.org/deepai-code/releases/latest.yml`：`version: 0.3.55`、
+`releaseDate: 2026-12-01T14:19:15Z`、release notes 只写「可选 beta 更新开关 + 安全改进」。
+本机原装 **0.3.54**（`resources/app.asar` 的 `package.json`），确实落后一版，已升级：
+
+| 项 | 0.3.54 | 0.3.55 |
+| --- | --- | --- |
+| 安装包 | `DeepAI-Code-0.3.54-x64.exe` 587,614,488 B | `DeepAI-Code-0.3.55-x64.exe` **595,944,544 B** |
+| SHA-512 | — | `yWHiWsgso+hj3Bs+7fLyK2B9BfdMHfLnbA8qzsZlCErIz5C2oT6bLzwiPvs64S1xLN5OJ5pBLA9KAzuzGy6f5g==`（与 `latest.yml` 一致） |
+| 签名 | — | Authenticode `Valid`，`CN="Deep AI, Inc"` |
+| `app.asar` | 46,688,812 B | 46,775,553 B（sha256 `c8dddddd…07`） |
+| `server.asar` | 271,121,283 B | 297,660,135 B（sha256 `93680ec6…5a`） |
+| 安装 | — | `DeepAI-Code-0.3.55-x64.exe /S` 静默 203 s；装完 `app.asar` / `server.asar` 与安装包内 `app-64.7z` 解出的文件 **sha256 逐字节一致** |
+
+**协议面复核**（`server.asar` → `apps/server/dist/binCli-C-jqyu56.mjs`，按 `//#region` 切模块比对）：
+
+| 维度 | 实测 |
+| --- | --- |
+| 模块数 | `1,774 → 1,774`（0 增 0 删），**37 个**模块变动 |
+| 核心协议模块 | `src/deepai/api.ts`、`laneProof.ts`、`machineId.ts`、`HarnessRouter.ts`、`localTransport.ts`、`packages/shared/src/signInExchange.ts` **逐字节未变** |
+| 6 个变动的 `src/deepai/*` | `DeepAIAccount.ts`（新增 `isDesktopOwnSession` 判定）、`DeepAIOpenCodeDriver.ts`（`{env:}`/`{file:}` 命令展开）、`DeepAIOptionalServices.ts`（thread 级 sessionId）、`HostedOpenCodeDiscovery.ts`（命令文件惰性化）、`DeepAIApprovalReview.ts`（审批只认本账号实例）、`peerCollaboration.ts` / `DeepAIPeerCollaboration.ts`（跨项目 peer 可见性）——**均不进上游 HTTP 协议** |
+| 请求头 / 车道 | 同一组 6 个 `X-DeepAI-Code-*` 头，`DEEPAI_LANE_HEADERS` 仍 `"8"` |
+| 心跳 / Proof 输入 | `deepAIBeacon` 仍 `v=<版本>;up=..;pi=..[;focus=..]`；`deepAICheckInProofRequest` 仍是 `{n,a,m,i,v}`、`deepAICallProofRequest` 仍是 `{n,b}` |
+| 请求体构造器 | `node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js` sha256 仍 `f0dd1d00…` |
+| 原生 helper | `t3-resource-monitor.exe` sha256 `63d0084a…` → **`2f554b24…`**；实机 `--attest` 仍是一行一答（签到证明 62 位 hex、调用标签 24 位 hex），字段形状零变更 |
+| 版本串 | bundle 内 `var version = "0.3.55"` → 心跳 `v=` 与 Proof `v` 都随之变化 |
+
+上游实测（本机直连）：
+
+| 探针 | 0.3.54 | 0.3.55 |
+| --- | --- | --- |
+| `GET /deepai_code/theos`（假 Api-Key + 车道 8 + beacon） | `401 auth_required` | **`401 auth_required`**（不是 `426 lane_version_unsupported`，说明版本门槛接受 0.3.55） |
+| `POST /deepai_code/desktop_auth/exchange/v2/` | `404` | `404`（**上游仍未开 v2**，代码里的 404→`/exchange/` 回退仍是必经路径） |
+| `POST /deepai_code/desktop_auth/exchange/`（假 code） | — | `400 {"error": "invalid code"}` |
+
+结论：**wire protocol 零变更**，只需同步 `model.AppVersion = "0.3.55"`（已改）+ README 版本口径（已改）。
+本机清理：旧版更新缓存 `%LOCALAPPDATA%\deepai-code-desktop-updater\installer.exe`（595,944,544 B，
+0.3.53 留下的那类残留）与临时下载/解包目录（安装包 596 MB + `app-64.7z` 595 MB + 解出的两个 asar 336 MB +
+0.3.54 备份 304 MB）全部删除；`%LOCALAPPDATA%\Programs` 下只有一份 `deepai-code-desktop`（0.3.55），
+没有版本目录残留。用户数据 `%APPDATA%\deepai-code-v2` 保持不动。
+
+### 105.2 「轮询失败：登录会话不存在或已过期」是怎么来的
+
+那句话是 `handleLoginPoll` 的 **404**，不是兑换失败。会话在 `Server.Login`（进程内存）里，
+能走到 404 的只有三种情形，按现场概率排序：
+
+1. **网关在 `login/start` 之后重启过**（容器换版 / `docker run` 换容器 / 崩溃重启 / healthcheck 杀进程）。
+   会话表随进程清空，下一次轮询必然 404，而且**每一次尝试都会这样**——这最符合「怎么都登不上」。
+   `§100.4` 已经踩过一次同款坑（数据目录属主导致崩溃循环）。
+2. **粘贴回调 URL 之后**：`handleLoginCallback` 不论成败都收尾（`completeLogin` → `claim` → 从表里删除），
+   但 `oauth.js` 的粘贴分支只在**成功**时 `stop()` 定时器。于是 2 s 后那次轮询打到已删除的会话，
+   拿到 404，把刚显示的「兑换失败：…」盖成「轮询失败：登录会话不存在或已过期」——
+   **真实原因（code 过期 / 已用过 / 上游 400）被无条件掩盖**。
+3. 同一会话被两条入口同时收尾（本机回调 + 粘贴），后到的一方拿到 404，属正常互斥。
+
+顺带确认的事实：`deepai-gw.liziai.cloud` 现在 **NXDOMAIN**（线上 workstation 实例已不在），
+所以复现只可能发生在本地 exe / 新部署上；两岸客户端 0.3.54 与 0.3.55 的登录代码逐字节相同，
+**本次登录失败与客户端升级无关**。
+
+### 105.3 本版落地
+
+1. `internal/server/web/js/oauth.js`：粘贴分支在任何终态（expired / 非 ok / 抛错）都 `stop()`，
+   不再让后续轮询覆盖真实原因；登录链接的字符串拼接改成模板字面量（消掉 lint 提示）。
+2. `internal/server/login.go`：新增 `loginSessionGoneMessage()`。会话不在内存时把**进程年龄**写进 404 文案
+   （`deepai.UptimeSeconds()` < `loginTTL` 时写成「本进程只运行了 N 秒：**若**网关在这期间重启过（换版 / 崩溃重启），
+   进行中的登录已随内存清空」），`/login/open`、`login/poll`、`login/callback` 三条入口统一使用。
+   —— 口径是「事实（uptime）+ 条件解释」，不断言重启：首版曾写成「网关进程在 N 秒前重启过」，
+   被 §105.4 的真实登录当场证伪（进程根本没重启，只是 uptime 294 s < 10 min 的 TTL），已改。
+3. 验证：`gofmt -l` 干净、`go vet ./...`、`sh scripts/lint.sh --no-test`（前端语法 + `console-smoke.mjs` 通过）、
+   `go test ./...` 全绿。
+
+排障顺序（下次再遇到）：先看 `docker ps` 的 `STATUS`/启动时间与 `docker logs` 里是否反复出现 `startup ...` 行
+（重启即 1）；本地跑 exe 时看控制台里 `/login/open` 新标签页是否停在 DeepAI 登录页；登录完成后浏览器落在
+`http://127.0.0.1:<port>/auth-callback?code=…`——**容器 / 远程部署这一页必定打不开**，把地址栏整条 URL 粘回
+控制台「粘贴回调 URL 完成登录」，10 分钟内有效，且同一个 code 只能兑换一次。
+
+### 105.4 真实账号端到端验证（2026-12-02 13:36–13:41 UTC+8，隔离状态）
+
+用本版 `bin/deepaicode2api`（`-admin-password … -data /tmp/gwverify/state.json -no-import`，
+不碰真实号池）跑真号登录：
+
+| 步骤 | 实测 |
+| --- | --- |
+| `POST /admin/api/login/start` | `200`，`session_id=5ed9c36e…18d3`、`loopback=true`、回环端口 **57359** |
+| `GET /login/open?id=…` | `302` → `https://api.deepai.org/deepai_code/desktop_auth/?code_challenge=…&code_challenge_method=S256&port=57359&state=48e6…6687`（PKCE 正常下发） |
+| 浏览器（Google/邮箱登录后） | 停在 `http://127.0.0.1:57359/auth-callback?code=3SNkuK8p…RaI&state=48e6…6687` —— **本机也打不开**（系统代理/VPN 劫持了 127.0.0.1），与 §105.2 第 2 条描述的场景一致，改走粘贴 |
+| `POST /admin/api/login/callback`（由轮询侧抢先完成） | `{"id":"557d19143816e964","is_pro":false,"new":true,"status":"ok","username":"zhuhaoyi181"}` —— **真实账号登录成功**，`source=oauth`、补了独立机器指纹、`key=d7e668…0f85` |
+| 重启进程后 | 账号仍在（状态文件持久化正常）；对未知 session 的轮询返回新的 404 文案（见 §105.3） |
+| 入池探活 | `last_err="查询 Theos: DeepAI is not available with a VPN. Disconnect and try your request again."`，账号 `status=error`。**这是本机出口（VPN/fake-ip）被上游拒绝，不是登录链路问题** —— 配了代理池时 `completeLogin` 会先给号绑出口再探活 |
+
+结论：浏览器登录 + 本机回调 + 粘贴回调 + PKCE 兑换 + 入池 + 持久化**全链路在真号上验通**；
+唯一的环境限制是「回环回调页在本机也可能打不开（代理/VPN 劫持 127.0.0.1）」，此时粘贴回调 URL 就是等价路径。
+
+### 105.5 代理池与配额刷新复盘（bringyour 5 条 · 结论：账号被上游打了 VPN 标记）
+
+**代理池**（`PROXY_POOL_FILE`，热重载已验证：改文件 + `assign-proxy`，不用重启）：
+
+| 批次 | 结果 |
+| --- | --- |
+| proxylane 20 条（用户第一批） | HTTP 侧 **407 Proxy Authentication Required**（`Proxy-Authenticate: Basic realm="proxy"`）；SOCKS5 侧 **`User was rejected by the SOCKS5 server (1 1)`** —— 凭据/会话全部失效 |
+| bringyour 5 条（第二批） | 只有 `by-us-fmt-5-edge-0:7137` 能打到上游 API（无车道头时 `/theos` `/models` 回 **426**，`/` 回 200）；另外 4 条对 `/`、`/models`、`/theos` **一律 403**（WAF/出口被封）。这 5 条本身也不稳：同一 URL 会间歇 `TLS 握手失败: EOF`，被出口预检判成「沿用全局出口」 |
+
+**配额刷新卡在哪**（`POST /admin/api/checkin {"id":…}`）：
+
+```
+绑到 edge-0:7137 → 预检通过（"出口代理可用，已启用专属出口"）→ /theos 带账号 Key →
+401 {"type":"not_available","message":"DeepAI is not available with a VPN. Disconnect and try your request again."}
+```
+
+关键判别实验（同一个出口、同一组车道头/机器指纹，只换 Key）：
+
+| Key | 响应 |
+| --- | --- |
+| 假 Key（`sk-bogus`） | `401 auth_required`（"Sign in to DeepAI to use DeepAI Code."） |
+| 本次浏览器登录换来的 Key `d7e668…0f85` | `401 not_available`（VPN） |
+| 桌面端既有 Key `206673b3…d1b9`（**同一个号 `zhuhaoyi181`**，从 `~/.deepai-code/userdata/secrets/deepai-account.bin` 导入） | `401 not_available`（VPN） |
+
+三行合起来说明：**出口 IP 与 WAF 都没拦（假 Key 能拿到正常的 `auth_required`）；被拒的是账号本身**——
+上游把这个号标成 VPN 来源，任何 Key、任何出口都一样。所以：
+
+1. 换代理池解决不了这个号；`status=error` / `theos=null` 是上游的账号级判决。
+2. 该号是本次验证时**在挂着 VPN 的浏览器里登录**建立的，标记几乎必然来自登录时的出口。
+   要拿到可用号，必须在**非 VPN 的干净出口**（住宅 IP 最佳）重新走一遍浏览器登录，再 `assign-proxy` + `checkin`。
+3. 顺带确认：`assign-proxy` 默认只补空值，改绑要带 `{"reassign":true}`（本次踩了一次，配额一直用旧死代理刷）。
+
+**留档的运维口径**：`checkin` 的 `results[].err` 里出现 `proxy: CONNECT 被拒` 说明出口没用上（已降级直连）；
+出现 `not_available` / VPN 字样说明是账号被上游限制，别再换代理浪费时间。
+
+**补充（同一天第二批 bringyour）**：新增 4 条里 3 条可用（`edge-4:7125`、`edge-1:7119`、`edge-1:7173`，
+`/` 200、无车道头 `/theos` 426），`edge-1:7143` 仍是 403；池子现在是 4 条可用出口
+（`assign-proxy` 只补空值，已在用的号不会再分，改绑要 `reassign:true`）。用同一个账号 Key 在
+**4 条完全不同的出口**上重试 `/theos`，全部 `401 not_available`（VPN），而同一出口换假 Key 仍是
+`401 auth_required` —— 账号级判决与出口无关，代理数量再翻倍也不会变。
+客户端侧也无开关：`server.asar` 里 `not_available` 只作为本地状态串出现（`credential_not_available`），
+登录/兑换/请求头面在 0.3.54→0.3.55 逐字节未变，**没有可在客户端翻转的开关**。
+

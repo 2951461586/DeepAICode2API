@@ -165,6 +165,19 @@ func shutdownLoginServer(srv *http.Server) {
 	_ = srv.Shutdown(ctx)
 }
 
+// loginSessionGoneMessage 解释「会话不在内存里」时用户该做什么。
+//
+// 登录会话只存在进程内存（Server.Login）。网关重启——容器换版、崩溃重启、
+// healthcheck 杀进程——会把所有进行中的登录一次性清空，此时入口只能拿到 404。
+// 但进程年龄小不等于重启过（刚启动几分钟的网关本来就这样），所以只把 uptime
+// 作为事实写出、把「重启」作为条件解释，不做断言。
+func loginSessionGoneMessage() string {
+	if up := deepai.UptimeSeconds(); up < int(loginTTL.Seconds()) {
+		return fmt.Sprintf("登录会话不存在或已结束（同一个 code 只能兑换一次）。本进程只运行了 %d 秒：若网关在这期间重启过（换版 / 崩溃重启），进行中的登录已随内存清空，请重新发起登录", up)
+	}
+	return "登录会话不存在或已结束（同一个 code 只能兑换一次），请重新发起登录"
+}
+
 // handleLoginStart 启动一次浏览器登录，返回可打开的 URL。
 func (s *Server) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -256,7 +269,7 @@ func (s *Server) handleLoginOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	session := s.Login.get(strings.TrimSpace(r.URL.Query().Get("id")))
 	if session == nil || session.Port == 0 {
-		httpx.WriteErr(w, http.StatusNotFound, "登录会话不存在或已过期", "invalid_request_error")
+		httpx.WriteErr(w, http.StatusNotFound, loginSessionGoneMessage(), "invalid_request_error")
 		return
 	}
 	if time.Since(session.Created) > loginTTL {
@@ -315,7 +328,7 @@ func (s *Server) handleLoginPoll(w http.ResponseWriter, r *http.Request) {
 
 	session := s.Login.get(body.SessionID)
 	if session == nil {
-		httpx.WriteErr(w, http.StatusNotFound, "登录会话不存在或已过期", "invalid_request_error")
+		httpx.WriteErr(w, http.StatusNotFound, loginSessionGoneMessage(), "invalid_request_error")
 		return
 	}
 	if time.Since(session.Created) > loginTTL {
@@ -356,7 +369,7 @@ func (s *Server) handleLoginCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	session := s.Login.get(strings.TrimSpace(body.SessionID))
 	if session == nil {
-		httpx.WriteErr(w, http.StatusNotFound, "登录会话不存在、已结束或已过期（同一个 code 只能兑换一次）", "invalid_request_error")
+		httpx.WriteErr(w, http.StatusNotFound, loginSessionGoneMessage(), "invalid_request_error")
 		return
 	}
 	if time.Since(session.Created) > loginTTL {
