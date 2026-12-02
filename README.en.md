@@ -45,14 +45,14 @@ dependencies.
 
 ## 1. Reverse-engineering findings
 
-DeepAI Code is an **Electron + local t3code server** architecture (app version **0.3.54**,
+DeepAI Code is an **Electron + local t3code server** architecture (app version **0.3.55**,
 lane 8). Comparing the wire protocol item by item across
-0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54:
+0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 → 0.3.55:
 **0.3.41 bumped the lane (6 → 7); 0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 changed nothing on the
 protocol surface (lane stays 7); the 0.3.50 agent-runtime migration (pi → dsh) touched none of the
 request headers / fingerprints / check-in / inference endpoints / request-body fields; 0.3.52
 bumped the lane again (7 → 8) and added one self-identification header, `X-DeepAI-Code-Proof`; and
-both 0.3.53 and 0.3.54 are client-reliability / UI rounds with zero wire-protocol changes (lane stays 8,
+both 0.3.53 / 0.3.54 / 0.3.55 are client-reliability / UI rounds with zero wire-protocol changes (lane stays 8,
 all 6 headers, proof inputs and persistent JSONL helper, beacon, PKCE, machine fingerprint and request
 body are byte-identical)**.
 The DeepAI Connect features added in 0.3.45 (`/connect/*`, `/sponsored/authorize`, PKCE sign-in),
@@ -81,7 +81,7 @@ hands them to Pi (the coding agent).
 | Speech-to-text | `POST https://api.deepai.org/speech_to_text` (field `voiceRecording`) |
 | Web search | `POST https://api.deepai.org/deepai_code/web_search` |
 | **Auth** | Header `Api-Key: <apiKey>` (not `Authorization`) |
-| Protocol header | `X-DeepAI-Code-Theos: 8` (billing-lane version; 7 across 0.3.41–0.3.50, **8 as of 0.3.52**). **The lane gate is server-side behavior**: on 2026-11-18 only 7 passed; on 2026-11-19 ≤7 passed; on 2026-11-25 7 / 8 passed; **the 2026-11-28 and 2026-11-30 live rechecks returned 426 for lanes 7 and 9 and passed only lane 8** (`docs/recon.md` §3) |
+| Protocol header | `X-DeepAI-Code-Theos: 8` (billing-lane version; 7 across 0.3.41–0.3.50, **8 as of 0.3.52**). **The lane gate is server-side behavior**: on 2026-11-18 only 7 passed; on 2026-11-19 ≤7 passed; on 2026-11-25 7 / 8 passed; **the 2026-11-28 and 2026-11-30 live rechecks returned 426 for lanes 7 and 9 and passed only lane 8**, and the 2026-12-02 recheck matched (lane 8 clears the gate, a bare request returns 426) (`docs/recon.md` §3) |
 | Self-identification header | `X-DeepAI-Code-Proof` (new in 0.3.52, lane 8): computed by the bundled persistent native helper `t3-resource-monitor --attest` over JSONL (`{n,a,m,i,v}` for `/theos`, `{n,b}` for model calls, where `n` is the latest `/theos` `checkIn.nonce`, omitted when empty). Implemented in three `DEEPAI_PROOF` modes: `off` (default, omitted), `random` (32-hex protocol alignment), and `helper` (persistent worker pool invoking `DEEPAI_PROOF_HELPER`, 5s timeout with auto-respawn, omitted on failure) |
 | Process instance | `X-DeepAI-Code-Instance: <32-hex>` (randomized once per egress proxy and sent with every JSON request through that proxy; the desktop app does it once per process) |
 | Check-in | `/theos` responses carry `check_in:{nonce, seconds}`; the next `/theos` sends `X-DeepAI-Code-Check-In` plus `X-DeepAI-Code-Beacon: v=…;up=…;pi=0\|1` (`focus` is appended only when the focus state is known) |
@@ -89,7 +89,7 @@ hands them to Pi (the coding agent).
 | Session stickiness | `X-Session-Affinity` (the body's `prompt_cache_key` is also used upstream); the gateway additionally binds it to a specific account so one conversation's prefix cache stays on the same account (see §10) |
 | Capacity rejection | `409 {"error":{"code":"session_busy"}}` + `Retry-After` |
 | Account policy | `403 social_login_required`: a temporary 0.3.19 restriction, lifted as of the 2026-11-09 recheck; the gateway still treats it as a terminal `blocked` state (see `docs/recon.md` §4.1) |
-| Browser sign-in | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256` (`SignInURL` pins `api.deepai.org`) → local `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/` (with `code_verifier`, automatic 404 fallback to `/exchange/`, and 409/5xx retry backoff). PKCE matches desktop 0.3.45–0.3.54; `DEEPAI2API_LOGIN_PKCE=0` reverts to the old shape |
+| Browser sign-in | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256` (`SignInURL` pins `api.deepai.org`) → local `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/` (with `code_verifier`, automatic 404 fallback to `/exchange/`, and 409/5xx retry backoff). PKCE matches desktop 0.3.45–0.3.55; `DEEPAI2API_LOGIN_PKCE=0` reverts to the old shape |
 
 ### 1.2 Upstream is already OpenAI-compatible
 
@@ -494,7 +494,7 @@ Other environment variables:
 | `PROXY_POOL` | Inference proxy pool (comma- or newline-separated full URLs; assigned round-robin per account at pool entry; legacy alias `DEEPAI_REGISTER_PROXY_POOL` still accepted) |
 | `PROXY_POOL_FILE` | Proxy-pool file (one per line) |
 | `DEEPAI2API_ENV_FILE` | Path to `.env` |
-| `DEEPAI2API_LOGIN_PKCE` | Whether browser sign-in uses PKCE (default `true`, matching desktop 0.3.54); `0` reverts to the old `state`+`port`-only shape |
+| `DEEPAI2API_LOGIN_PKCE` | Whether browser sign-in uses PKCE (default `true`, matching desktop 0.3.55); `0` reverts to the old `state`+`port`-only shape |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` server-side history TTL in hours (default `24`) |
 | `DEEPAI2API_HISTORY_MAX_ENTRIES` | Maximum turns in the `/v1/responses` server-side history cache (default `500`) |
 | `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | Global override for the replayed effective context ceiling (highest priority; default is the per-model table above; `0`/negative disables) |
@@ -801,7 +801,7 @@ DEEPAI2API_IMAGE=<old tag> sh scripts/deploy.sh         # roll back to a specifi
   `mem_limit: 512m`; without one, `unless-stopped` never restarts a wedged process
   (2026-11-22 production retrospective).
 
-> `X-DeepAI-Code-Theos: 8` is the current client's (0.3.54) lane (7 across 0.3.41–0.3.50). The lane gate is adjusted by
+> `X-DeepAI-Code-Theos: 8` is the current client's (0.3.55) lane (7 across 0.3.41–0.3.50). The lane gate is adjusted by
 > upstream at any time: on 2026-11-18 it was "only 7", on 2026-11-19 ≤7 passed, on 2026-11-25 7 / 8
 > passed, and **on 2026-11-28 lane 7 returned 426 with only lane 8 passing** (see `docs/recon.md` §3).
 > Whether the protocol is caught up is judged by the `/theos` `lane_version` (the console overview's "upstream lane").
@@ -880,7 +880,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   2026-11-28 lane 7 returned 426 with only lane 8 passing; the difference from upstream's current lane is
   observed via `/theos`'s `lane_version` (`Server.UpstreamLane` / `LaneDrift`, visible in the console
   overview);
-- The heartbeat `X-DeepAI-Code-Beacon`'s `v=` must be the current client version (now **0.3.54**,
+- The heartbeat `X-DeepAI-Code-Beacon`'s `v=` must be the current client version (now **0.3.55**,
   see `deepai.AppVersion`); `pi=` has been optional since 0.3.30, but sending it is harmless;
 - Lane-probe results are trusted unconditionally when validated by **the current build**
   (`Settings.LaneBuild == deepai.LaneVersion`), even if older than the compiled value; otherwise
@@ -931,6 +931,13 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   needs the DeepAI sign-in page to be reachable locally, otherwise use the Docker paste-callback flow
   (see §9). The gateway only reuses networking you already have; it does not provide or bypass
   network controls;
+- **A VPN egress gets the account-level `401 not_available`** (measured 2026-12-02, `docs/recon.md`
+  §4.3): on the same egress and with the same key, `/deepai_code/models` still returns **200**, while
+  `/theos` and `/chat/completions` return 401 — **free models included** — with no `Retry-After` or
+  any other hint in the response headers. The verdict fires after auth but before the lane /
+  fingerprint / check-in / proof headers, so **a different key, a different proxy, or extra headers all
+  change nothing**; the flag sits on the account, and only a fresh sign-in from a clean egress (a
+  residential IP is best) produces a usable one;
 - **Single-instance deployment**: the pool, rate-limit buckets, and in-flight counters live in
   process memory, and the state file has a single writer (`tmp + fsync + rename`). Do not mount the
   same `DEEPAI2API_DATA_PATH` into multiple replicas writing concurrently, and do not expect replicas
@@ -1054,7 +1061,7 @@ overturned by later rechecks (trust the latest entries in `docs/changes.md` and 
 MIT. This project only replicates the call path of an already-signed-in local client; please observe
 DeepAI's terms of service.
 
-> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54, and extended in 0.3.52 to cover the `--attest` helper)**: in
+> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55, and extended in 0.3.52 to cover the `--attest` helper)**: in
 > `server.asar`'s `src/deepai/api.ts`, next to the lane header and check-in, a comment cites DeepAI
 > ToS §4 and states explicitly that these headers and the check-in exist for "DeepAI Code app
 > self-identification" and **must not be copied into other clients**. This project only reuses the

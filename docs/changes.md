@@ -6959,6 +6959,7 @@ agent 现在只承担一条几 KB 的命令，失联时重试几次即可，不�
    - 密钥列默认展示脱敏值，行内直接提供「显示 / 隐藏」与「复制」按钮；
    - 按需取回的完整密钥仅缓存在当前行闭包内，列表重绘自动恢复脱敏；非 HTTPS 环境下剪贴板 API 不可用时自动弹出只读 `secretDialog` 供手动 `Ctrl+C`。
 3. **验证**：补齐后端 `TestAdminKeysReveal`（200 + `no-store` / 400 / 404 / 403 跨源拦截）与前端 `console-smoke.mjs` 第 28 条冒烟（含英文 `Show` / `Copy` 翻译校验）。
+
 ---
 
 ## 105. 2026-12-02 客户端 0.3.55 同步复核 + 浏览器登录「轮询失败：会话不存在」定位（未发版）
@@ -7099,4 +7100,74 @@ agent 现在只承担一条几 KB 的命令，失联时重试几次即可，不�
 `401 auth_required` —— 账号级判决与出口无关，代理数量再翻倍也不会变。
 客户端侧也无开关：`server.asar` 里 `not_available` 只作为本地状态串出现（`credential_not_available`），
 登录/兑换/请求头面在 0.3.54→0.3.55 逐字节未变，**没有可在客户端翻转的开关**。
+
+## 106. 2026-12-02 `not_available` 测到底：端点范围 + 响应头零信号（不改代码）
+
+承接 §105.5（账号被上游打 VPN 标记）。这一轮把「还能不能从协议面撬动」测完，
+结论是**不能**，并把边界钉成可查的读数。全程只读请求，未改任何代码。
+
+### 106.1 输入
+
+| 输入 | 内容 |
+| --- | --- |
+| HAR `deepai.org.com.har` | 14:29 本地，39 条 / 30 秒 —— 网页登录面，**一条 401 都没有** |
+| 复现 | curl 直打 `api.deepai.org`，出口即当前 VPN（`104.194.8.36`，fake-IP `198.18.2.108`） |
+| 账号 | HAR 里的 `lizi451203@gmail.com`（`docs/recon.md` §4.1 表内、11-07 拿过 50 Theos 的号） |
+
+HAR 侧两件事定住了此前只能推断的部分：
+
+- `serverIPAddress` 全部落在 `198.18.0.0/15`（Clash/Surge fake-IP）→ **登录就是走代理完成的**，
+  §105.5 对「标记来源」的推断从此是直接证据；
+- `GET /daily-time-sync/user/` 回 `"locked_out_due_to_no_payment_info": true` ——
+  这是 VPN 之外的第二道墙（网页侧额度），不要与 §4.3 的判定混为一谈。
+
+### 106.2 闸门顺序与端点范围（细节见 `docs/recon.md` §4.3）
+
+| 车道头 | Key | `/theos` |
+| --- | --- | --- |
+| 无 | 假 / 真 | 426 `lane_version_unsupported` |
+| `8` | 假 | 401 `auth_required` |
+| `8` | 真 | 401 `not_available` |
+
+同一 Key、同一出口：`/models` **200**（28 个模型）、`/theos` 与 `/chat/completions` **401**；
+免费模型 `glm-5.3-flash`（`theosPerRequest: "0"`）也一样被拦。
+
+### 106.3 响应头：零信号
+
+四组响应的**头名集合逐字相同**，13 个全是 Passenger 中间件静态带；
+没有 `Retry-After`、没有 `Set-Cookie`、没有 `X-RateLimit-*`、没有 `X-DeepAI-*` 回显、
+没有 geo/出口 hint。差异只有 `Status` 与 `Content-Length`。
+
+所以既不能做「聪明的退避」，也无法从头部推断是哪个维度触发的；判断只能落在
+body 的 `error.code` 上。
+
+### 106.4 为什么不改代码
+
+把这条读数翻成代码需求后，结论是现有实现已经是正确形状，再加分类属于无效改动：
+
+- `model.HTTPError.Retryable()` 对 401 返回 true —— 热路径换另一个号重试，正是号池要的行为；
+  改成不重试反而会被一个 VPN 号拖死整池；
+- 探测失败走 `RecordProbeFailure` → `probeBackoff` 2min → 10min → **1h 封顶**，
+  不会对确定无效的号做小时级以上的风暴；
+- `status=error` 是「上一次请求的结果」，过了 `ErrorStaleAfter` 会自愈，不是不可逆的判死；
+- `last_err` 原样带着上游文案（"…is not available with a VPN. Disconnect and try your
+  request again."），本身已可执行。
+
+真正缺的从来不是代码，而是**「这个号救不回来」要被写进文档** —— 本轮做的就是这件事。
+
+### 106.5 远端仓库状态（同日核查）
+
+| 编号 | 标题 | 状态 |
+| --- | --- | --- |
+| PR #10 | `ihsieh31`：`EnforceLimits` + 两个无状态端点的自动截断（258 行 / 5 个单测） | **OPEN**，未审 |
+| issue #7 | ~40k 有效输入上限 vs 目录标称 320k | **OPEN**，PR #10 即其实现 |
+| issue #5 | 对话失忆（`previous_response_id` / affinity 契约不清） | **OPEN**，4 条评论 |
+| issue #1 | 大陆除梯子还有什么办法 | **OPEN，零回复** —— 与本轮结论撞在同一条约束上 |
+
+### 106.6 落地的文档改动
+
+- `docs/recon.md` 新增 §4.3（闸门顺序 / 端点范围 / 响应头 / 网页签名面留档），§3 车道行补 11-28 与 12-02 两次复测；
+- `README.md` / `README.en.md` §十「上游可达性」补一句：VPN 出口会拿到**账号级** `not_available`，
+  `/models` 仍 200，换 Key / 换代理 / 加头都无效；
+- 原有 §105.5 结论保留不动，本节只补充读数与边界。
 

@@ -592,7 +592,7 @@ issue #5 的「每轮发完整历史」契约仍成立。
 | 头 | 值 | 作用 |
 | --- | --- | --- |
 | `Api-Key` | 账号 API Key | **鉴权走这个头，不是 `Authorization`** |
-| `X-DeepAI-Code-Theos` | `8` | 计费车道版本（0.3.41–0.3.50 为 `7`，**0.3.52 抬到 `8`**）；门槛是服务端行为，2026-11-19 起 ≤7 全通过、8+ 426，**2026-11-25 变成窗口：7 / 8 通过、6 与 9 被拒**，见下方「车道版本门槛」 |
+| `X-DeepAI-Code-Theos` | `8` | 计费车道版本（0.3.41–0.3.50 为 `7`，**0.3.52 抬到 `8`**）；门槛是服务端行为，2026-11-19 起 ≤7 全通过、8+ 426，**2026-11-25 变成窗口：7 / 8 通过、6 与 9 被拒**，2026-11-28 / 11-30 复测 **仅 8 通过**，2026-12-02 再测一致（`8` → 401 通过车道闸、无车道头 → 426），见下方「车道版本门槛」 |
 | `X-DeepAI-Code-Proof` | 24–64 位 hex（`resource-monitor --attest` 产出） | **0.3.52 新增**：`/theos` 送签到证明（`{n:nonce,a:sha256(apiKey),m:machine,i:instance,v:version}`），模型调用送请求标签（`{n:上次签到 nonce,b:sha256(body)}`）；helper 不可用时省略。网关 2026-11-27 起按 `DEEPAI_PROOF=off|random|helper` 三档可选实现（默认 off）；2026-11-25 实测上游不校验 |
 | `X-DeepAI-Code-Instance` | 16 字节随机数的 hex（每进程一次） | 进程实例标识，随所有 JSON 请求发出 |
 | `X-DeepAI-Code-Machine` | `sha256(小写原始机器 UUID)` | 按天发放免费额度；计量模型缺失时 `machine_required` |
@@ -818,6 +818,7 @@ issue #5 的「每轮发完整历史」契约仍成立。
 | --- | --- | --- | --- |
 | 409 | `{"error":{"code":"session_busy"}}` + `Retry-After` | 容量拒绝 | 按 `Retry-After` 等待后**换号重试** |
 | 401 | — | 鉴权失败 | 记失败、换号 |
+| 401 + `not_available` | `DeepAI is not available with a VPN. Disconnect and try your request again.` | **账号被上游判定为 VPN 来源**（2026-12-02 实测：同出口读 `/models` 仍 200，`/theos` 与推理 401，**免费模型同样被拦**，见 §4.3） | 账号级、不会自愈：换出口 / 换 Key / 加头均无效，只能在干净出口重新登录换号；响应头无 `Retry-After`，别指望退避 |
 | 403 + `email_unverified` | — | 邮箱未验证 | 视为鉴权失败 |
 | 403 + `social_login_required` | — | 账号只能用 Google/Apple 登录（0.3.19 阶段性策略，**11-09 已解除**，见 §4.1） | **策略终态**：标记 blocked、换号不再打它 |
 | 403 + `check_in_refused` | `DeepAI Code has restarted its check-in too many times today. Try again tomorrow.` | **签到当日次数用尽** | 不改账号状态（推理仍可用，但落在替身分支）；今天不要再重启签到 |
@@ -905,6 +906,80 @@ exchange body 带 `code_verifier`（两者都是 43 字符 base64url，verifier 
 所以非 PKCE 会话仍可用，但已进入「能跑通≠姿势对」（同车道门槛）的状态。
 本项目默认跟随桌面端发 PKCE（`internal/deepai/pkce.go` + `SignInURL`/`ExchangeCode`），
 `DEEPAI2API_LOGIN_PKCE=0` 可退回旧形态。
+
+## 4.3 `not_available`（VPN 判定）：闸门顺序、端点范围与响应载体【实测 2026-12-02】
+
+同一个账号（`lizi451203@gmail.com`）、同一条出口（VPN，出口 IP `104.194.8.36`，
+DNS 解析落在 fake-IP 段 `198.18.2.108`）、同一组车道头，逐项只改一个变量：
+
+| 车道头 | Key | 状态 | `error.code` | 说明 |
+| --- | --- | --- | --- | --- |
+| 无 | 假 | 426 | `lane_version_unsupported` | **车道闸在鉴权之前** |
+| 无 | 真 | 426 | `lane_version_unsupported` | 同上 |
+| `8` | 假 | 401 | `auth_required` | **鉴权闸在 VPN 判定之前** |
+| `8` | 真 | 401 | `not_available` | 判定挂在账号上 |
+
+因此「加头能不能绕」这个问题没有讨论空间：VPN 判定发生在**第二关**，车道、机器指纹、
+签到、Proof 全都在它之后才轮到。
+
+### 4.3.1 判定按「端点类」，模型目录放行
+
+| 端点 | 结果（同一 Key、同一出口） |
+| --- | --- |
+| `GET /deepai_code/models` | **200**，28 个模型 |
+| `GET /deepai_code/theos` | 401 `not_available` |
+| `POST /deepai_code/chat/completions` | 401 `not_available` |
+
+三点推论：
+
+1. 不是整号 ban，也不是 WAF 拉黑出口 —— 同一个 IP 读目录畅通无阻。
+2. 免费模型也走这条闸：`glm-5.3-flash`（`theosPerRequest: "0"`）同样 401，
+   带不带 `z-ai/` 前缀都一样。所以「拿不到额度」的真实含义是
+   **整个 code 面被锁、只剩模型目录可用**，而不是「扣不到免费 Theos」。
+3. 判定按请求现算，不落成服务端可观测状态：3 次连打结果与响应头完全一致。
+
+### 4.3.2 响应头不携带任何信号
+
+426 / `auth_required` / `not_available` / 200 `/models` 四组响应的**头名集合逐字相同**，
+13 个全是 Passenger 中间件静态带，只有 `Status` 与 `Content-Length` 随 body 变
+（113 / 150 / 172 / 5232）：
+
+```text
+HTTP/1.1 401 Unauthorized
+Date: …                         Content-Type: application/json
+Content-Length: 150             Connection: keep-alive
+Status: 401 Unauthorized
+Cache-Control: max-age=0, no-cache, no-store, must-revalidate, private
+Vary: origin                    Referrer-Policy: same-origin
+X-Frame-Options: ALLOWALL       X-Content-Type-Options: nosniff
+Expires: …                      X-Powered-By: Phusion Passenger(R)
+Server: nginx + Phusion Passenger(R)
+```
+
+没有 `Retry-After`、没有 `Set-Cookie`、没有 `X-RateLimit-*`、没有任何 `X-DeepAI-*` 回显，
+也没有 geo / 出口相关 hint。**唯一的信息载体是 body 里的 `error.code`** ——
+要区分「账号被 VPN 标记」与「出口没配好」，只能认这个码；也无法靠响应头做退避。
+
+### 4.3.3 网页端签名面（仅留档，网关不跟进）
+
+`api.deepai.org` 的 CORS 预检把网页客户端的签名协议整个暴露出来：
+
+```text
+access-control-allow-headers: accept, authorization, content-type, user-agent, x-csrftoken,
+  x-requested-with, client-library, api-key, x-deepai-protocol, x-deepai-request-id,
+  x-deepai-device, x-deepai-time, x-deepai-nonce, x-deepai-signature, x-wb-known-uuids,
+  x-deepai-language
+```
+
+这是**独立于桌面端车道（8 + Proof）的第二套面**：`x-deepai-protocol/time/nonce/signature/device`
+配合 `deepai_device_id` cookie。但签名只能证明「请求来自合法网页客户端」，
+**改不了包从哪个 IP 出去**，对 §4.3 的判定没有意义。
+
+### 4.3.4 口径
+
+`docs/changes.md` §105.5 的结论不变：判定是账号级、与出口无关、客户端无开关。
+本节补的是另外两件事 —— **哪些端点被锁**（目录放行、`/theos` 与推理拦截）、
+**拒绝用什么载体表达**（只有 body 的 `code`，响应头零信号）。
 
 ## 5. 已知坑【实测 2026-11-07 ~ 11-08】
 
