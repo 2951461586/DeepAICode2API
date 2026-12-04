@@ -45,11 +45,16 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 	tailscale --socket="$TS_SOCK" set --operator="$(id -un)" 2>&1 | sed 's/^/[tailscale] /' || true
 
 	# 首次用 authkey 登录；已登录时这条只是空操作（状态存在 /data 卷里）。
-	tailscale --socket="$TS_SOCK" up \
+	if ! tailscale --socket="$TS_SOCK" up \
 		--authkey="$TS_AUTHKEY" \
 		--hostname="${TS_HOSTNAME:-deepaicode2api}" \
 		--accept-dns=false \
-		--accept-routes=false 2>&1 | sed 's/^/[tailscale] /' || true
+		--accept-routes=false 2>&1 | sed 's/^/[tailscale] /'; then
+		# 平台若把容器锁成非 root，Linux 的 tailscaled 只允许 root 改 prefs，
+		# 这里拿不到网就不要再等：启动时间不能被它拖成分钟级。
+		echo "[tailscale] up failed; continuing without tailnet"
+		exec deepaicode2api "$@"
+	fi
 
 	i=0
 	TS_IP=""
