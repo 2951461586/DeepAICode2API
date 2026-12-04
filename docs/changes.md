@@ -11,6 +11,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.1.45（部署） | 114 | 生产迁到 liziai 真 VM（root + systemd + CF 隧道 https://gw.liziai.cloud）：12 账号 ready / checkin 12/12 / chat 200；mihomo 住宅节点当班 0/28 可用，回退 UR 独立出口 |
 | v0.1.37 | 113 | 容器入 tailnet（userspace tailscaled + `TS_AUTHKEY`，无 key 时行为不变），让号池能用 tailnet 内网里的 mihomo 住宅出口；CF 隧道实测被边缘拒绝 CONNECT（400） |
 | v0.1.36（运营） | 112 | 独立 IP 出口（`unique_exit`）批量实测与代理池落地：https 子域名 URL 才可用（socks 端口是死的）、改池后要等预检完成再 checkin（否则全量 401 误判）、12 号共用 1 条出口 |
 | v0.1.36 | 111 | 控制台资源改按版本化 URL 输出（`?v=<version>`，服务端重写 import）：CDN 把 `/js/*.js` 缓存一天，导致发版后前端仍是旧逻辑（v0.1.35 的登录修复因此没生效） |
@@ -7637,3 +7638,45 @@ listeners:
 - 认证放在 mihomo listener 上（`users:`），不靠「端口不可达」当安全边界；
 - 这些端口只在 tailnet 内监听，公网不暴露；
 - 改 `PROXY_POOL` 后仍要等 20–40s 预检再 `checkin`（§112 的坑同样适用）。
+
+## 114. 2026-12-04 生产迁移到 liziai（真 VM，root + systemd + CF 隧道）（v0.1.45 二进制，无代码变更）
+
+### 114.1 为什么换主机
+
+§113 的结论是容器里 tailscaled 起不来（平台锁 uid 10001，Linux 的 tailscaled 只允许 root 改 prefs）。
+原计划迁到 Altare **Workstation**，但创建被计费拦下：
+
+```
+error: Workstations beyond what your plan includes is billed by usage,
+       so it needs your billing details and a card first.
+```
+
+于是改用用户自己的 **liziai**（真 VM，root + systemd，mihomo 就装在它上面）。
+
+### 114.2 落地
+
+| 项 | 内容 |
+| --- | --- |
+| 服务 | `/etc/systemd/system/deepaicode2api.service`（`Restart=always`，`EnvironmentFile=/etc/deepaicode2api.env`） |
+| 二进制 | `/usr/local/bin/deepaicode2api`（release v0.1.45 linux/amd64） |
+| 数据 | `/var/lib/deepaicode2api/deepaicode2api-data.json`（从 Altare app 的 `data/deepaicode2api-data.json` 拷出，20,671 B / 12 账号） |
+| 监听 | `127.0.0.1:10087`（不对外开端口） |
+| 对外 | Cloudflare 命名隧道 `deepai-gw-vm` → `http://127.0.0.1:10087`，域名 **https://gw.liziai.cloud** |
+| 出口 | `PROXY_POOL` = 1 条 UR 独立出口（详见 §112） |
+
+验证：`/healthz` → 12 账号 / ready 12 / models 31；`checkin` 12/12 OK；
+`POST /v1/chat/completions`（`glm-5.3-flash`）→ 200 `pong`。
+
+### 114.3 mihomo 当班全灭
+
+按计划先把 `PROXY_POOL` 指向本机 mihomo 的两个住宅口（`127.0.0.1:17915/17916`，带 `users` 认证）：
+从 shell 直连能拿到住宅 IP（78.105.172.103 / 76.239.36.24），但用真实账号 Key 打 `/theos` **全部 401**；
+再把 GLOBAL 逐个切到 28 个节点扫一遍，**0 个 200**。同一时刻 UR 那条独立出口仍是 200 —— 说明是
+「住宅供给当班被上游判定」，不是配置问题。于是回退到 UR 出口，mihomo 的口子留着随时可切。
+
+### 114.4 注意
+
+- CF 隧道能转发**明文 HTTP**（所以网关放在隧道后面给客户端用没问题），但**不允许 CONNECT**，
+  所以「把 HTTP 代理放进隧道」这条路仍然不通（§113.1）。
+- 管理密码、网关密钥、mihomo/CF 凭据都在 `exports/`（gitignore）。
+- 旧 Altare app 仍在跑同一份状态副本；迁移确认后建议停掉，避免两边重复 checkin。
