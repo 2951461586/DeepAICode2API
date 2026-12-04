@@ -7604,6 +7604,8 @@ URnetwork 的 `unique_exit` 是**真粘性**（同一 URL 出口 IP 恒定，`ro
   `tailscaled --tun=userspace-networking --socks5-server=127.0.0.1:1055
   --state=/data/tailscale/tailscaled.state`，然后 `tailscale up --authkey … --accept-dns=false`，
   等拿到 `100.x` 再 `exec deepaicode2api`；**没设 `TS_AUTHKEY` 时行为与以前完全一致**；
+- **必须给 `--operator`**：容器以非 root 运行，缺了它 `tailscale up` 会以
+  `Use 'sudo tailscale ...' or --operator` 拒绝（v0.1.37 首版踩到，v0.1.38 修）；
 - 用 userspace 模式的理由：容器里没有 `/dev/net/tun`，也拿不到 `NET_ADMIN`（镜像以 uid 10001 运行）；
   userspace 只走用户态 socket，普通用户可跑；
 - 状态落在 `/data/tailscale/`（持久卷），重启复用，不会每次重新登录。

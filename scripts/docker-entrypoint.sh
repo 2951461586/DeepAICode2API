@@ -20,9 +20,13 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 		--socks5-server=127.0.0.1:1055 \
 		--state="$TS_STATE_DIR/tailscaled.state" \
 		--socket="$TS_SOCK" \
+		--operator="$(id -un)" \
 		--port="${TS_PORT:-41641}" &
 	TS_PID=$!
 
+	# --operator 必须给：容器以非 root 运行，没有它 `tailscale up` 会以
+	# "Use 'sudo tailscale ...' or --operator" 拒绝执行（v0.1.37 踩过）。
+	#
 	# 等 daemon 的 unix socket 就绪（最多 30s）。
 	i=0
 	while [ "$i" -lt 30 ]; do
