@@ -16,21 +16,21 @@ DEEPAI2API_IMAGE=ghcr.io/2951461586/deepaicode2api-gw:latest \
 # 或固定某个 tag，工作站换镜像见 scripts/deploy-workstation.sh
 ```
 
-**镜像保留策略**：GHCR 上只留「当前版 + 上一版」（例如 `v0.2.0` / `latest` 与 `v0.1.45`），
-更早的 tag 连它的多架构子清单一起删。每个 release 会生成 5 个版本（1 个带 tag 的
-multi-arch index + 4 个平台清单）：**先删带 tag 的 index，再删时间戳更早的无 tag 清单**
-—— 反过来删子清单会先把 index 弄坏。
+**镜像保留策略**（已固化进 `scripts/deploy-vm.sh`，不需要手敲）：GHCR 上只留「当前版 + 上一版」
+（例如 `v0.2.1` / `latest` 与 `v0.2.0`），更早的 tag 连它的多架构子清单一起删。
+每个 release 会生成 5 个版本（1 个带 tag 的 multi-arch index + 4 个平台清单）：**先删带 tag 的 index，
+再删时间戳更早的无标签清单** —— 反过来删子清单会先把 index 弄坏。
 需要 `gh` 的 `read:packages` + `delete:packages` scope：
 
 ```bash
 gh auth refresh --hostname github.com -s read:packages,delete:packages
-gh api "user/packages/container/deepaicode2api-gw/versions?per_page=100" \
-  --jq '.[] | select((.metadata.container.tags|length)>0) | "\(.id)\t\(.metadata.container.tags|join(","))"'
-gh api -X DELETE "user/packages/container/deepaicode2api-gw/versions/<未保留的 id>"
+sh scripts/deploy-vm.sh --prune-registry -n   # 先干跑看清要删什么
+sh scripts/deploy-vm.sh --prune-registry      # 真删（保留最近 2 个带 tag 版本）
 ```
 
 删完用 `docker manifest inspect ghcr.io/2951461586/deepaicode2api-gw:<tag>` 抽查保留的 tag
-仍可拉、被删的 tag 确实已消失。
+仍可拉、被删的 tag 确实已消失。**少于 3 个带 tag 版本时脚本直接跳过**——没东西可删时
+绝不动手（2026-12-04 手写版曾因多行 `keep` 列表匹配失败，把两个保留版本一起删掉）。
 
 **方式二：本机源码构建与单机回滚（`scripts/deploy.sh`）**：
 
@@ -53,6 +53,25 @@ DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜�
   **不要**留在代码目录；`.env` 只放 `VERSION` / `DEEPAI2API_IMAGE` / `DEEPAI2API_ADDR` 这类部署参数；
 - 容器自带 `healthcheck`（镜像内 `wget /healthz`，30s 一次）与 `mem_limit: 512m`；
   之前没有 healthcheck，进程假死时 `unless-stopped` 永远不会重启（2026-11-22 线上复盘）；
+
+**方式三：VM（systemd）部署 + 清理，一条命令（`scripts/deploy-vm.sh`）**
+
+线上 `liziai` 是 root + systemd + 单个二进制（不是容器），以前靠手敲
+`scp → sha256 → install → restart`，两次人工上线都漏了「旧回滚副本 / 本地 dist 残留」的清理。
+现在这四件事绑在一条命令里：
+
+```bash
+sh scripts/deploy-vm.sh v0.2.1            # 用 dist/ 已有产物：scp → sha256 双侧核对 → 备份旧版
+                                          # → install → restart → /healthz 版本门禁（失败自动回滚）
+                                          # → 只留 KEEP_ROLLBACK(1) 份回滚副本 → 清 dist → 清 GHCR
+sh scripts/deploy-vm.sh v0.2.1 --build    # 先跑 scripts/release.sh 构建再部署
+sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，不碰线上
+```
+
+- 健康门禁看的是 **`/healthz` 里的 `version` 是否等于本次版本**，不是只看 200 ——
+  旧进程仍在、或二进制没换成功时也会 200；
+- 门禁失败会打印最近 20 行日志并自动 `install` 回滚副本，再退出 1；
+- 可覆盖：`DEPLOY_HOST` / `BIN_PATH` / `SERVICE` / `HEALTH_URL` / `KEEP_ROLLBACK` / `WAIT`。
 
 > `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.56）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
 > 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，2026-11-28 实测 7 已返回 426（仅 8 通过），

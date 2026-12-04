@@ -94,3 +94,8 @@ if [ "$PUBLISH" -eq 1 ]; then
 	fi
 	echo "已发布：$(gh release view "$VER" --json url -q .url)"
 fi
+
+# 旧版本的 release notes 只留最近两份（当前 + 上一版）：正文已经在 GitHub Release 上，
+# 留在 dist/ 里只会被下一条 `git add -A` 或手工上传误带（v0.1.26 之前每个 Release 都挂过
+# 十几份旧 notes）。真删是幂等的：没有第三份时 head -n -2 输出为空。
+ls dist/release-notes-v*.md 2>/dev/null | sort -V | head -n -2 | xargs -r rm -f

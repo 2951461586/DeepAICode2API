@@ -89,3 +89,30 @@ if !s.proxyUsable(acct) || s.proxyCooling(acct) { return s.Up }  // → 全局�
 
 **教训**：「降级到另一条链路」必须同时满足「另一条链路真的可能更好」。在 DNS 被污染的
 网络里，直连不是降级，是必挂；把 A 链路的失败记到 B 链路的账上，会让降级变成永久。
+
+## 117. 2026-12-04 部署与清理合并成一条命令（`scripts/deploy-vm.sh`）+ 一次真实的清理事故（v0.2.1 之后，无版本号变更）
+
+**背景**：liziai 是「root + systemd + 单二进制」，既不走 docker compose 也不走工作站换镜像。
+两次人工上线（v0.2.0 / v0.2.1）都是手敲 `scp → sha256 → install → restart`，两次都漏了
+同一件事：旧回滚副本与本地 `dist/` 残留没人清；GHCR 的 tag 也要另开一段手工命令。
+「清理」依赖记性，就等于没有。
+
+**改动**：
+
+1. **`scripts/deploy-vm.sh`**：把六件事绑成一条命令 —— scp → sha256 双侧核对 →
+   备份旧版（`<bin>.rollback-<版本>`）→ install → restart → `/healthz` **版本号**
+   门禁（失败打印日志并自动回滚）→ 清理（线上回滚副本只留 `KEEP_ROLLBACK`=1 份、
+   本地 `dist/` 只留本次产物与最近两份 notes、GHCR 只留当前 + 上一版）。
+   支持 `-n` 干跑、`--build` 先构建、`--prune-registry` 单独清镜像。
+2. **健康门禁看版本而不是状态码**：旧进程还在、或二进制没换成功时 `/healthz` 也回 200，
+   只看 200 等于没门禁。
+3. **`scripts/release.sh`** 结尾补 notes 清理（只留最近两份），与 dist 二进制清理对齐。
+4. **`docs/deploy.md`** 新增「方式三：VM（systemd）部署 + 清理」，把保留策略写成脚本调用。
+
+**一次真实事故（同轮，已修复）**：`--prune-registry` 第一版里 `keep` 是**多行**的 id 列表，
+却用 `case " $keep " in *" $id "*)` 做匹配 —— 行边界是换行不是空格，于是两个「保留版本」
+也被判成待删，GHCR 上的 `v0.2.0` / `v0.2.1` / `latest` 三个 tag 被删光（只剩 4 个无标签
+平台清单）。修复：`keep` 压成单行；加两道闸 —— 带 tag 版本少于 3 个直接跳过、
+`keep` 为空一律不删。恢复：按 tag 重跑 `image.yml`（`gh workflow run image.yml -f ref=vX.Y.Z`）
+重建镜像，先 v0.2.0 再 v0.2.1，让 `latest` 落回当前版。教训：**删除类逻辑的第一版必须先干跑**，
+且「保留集合」的空值必须当作硬错误而不是「没有要保留的」。
