@@ -28,7 +28,7 @@ RUN apk add --no-cache curl \
 FROM alpine:3.20
 
 # hadolint ignore=DL3018
-RUN apk add --no-cache ca-certificates tzdata \
+RUN apk add --no-cache ca-certificates tzdata su-exec \
     && adduser -D -u 10001 app \
     && mkdir -p /data /data/tailscale \
     && chown -R 10001:10001 /data
@@ -40,7 +40,9 @@ COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 WORKDIR /app
-USER 10001:10001
+
+# 不写 USER：tailscaled 需要 root 才能接受 `tailscale up`（Linux 上没有 operator
+# 时只有 root 能改 prefs）。入口脚本起完 tailnet 后用 su-exec 把网关降权到 app(10001)。
 
 ENV DEEPAI2API_HOST=0.0.0.0 \
     DEEPAI2API_PORT=10087 \

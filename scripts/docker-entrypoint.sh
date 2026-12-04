@@ -62,4 +62,4 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 	echo "[tailscale] tailnet ip: ${TS_IP:-<none>} (daemon pid $TS_PID)"
 fi
 
-exec deepaicode2api "$@"
+exec su-exec app:app deepaicode2api "$@"
