@@ -255,14 +255,17 @@ func (p *proxyClientCache) snapshot() []*deepai.Client {
 
 // clientFor 返回账号绑定的上游客户端（按代理缓存）。
 //
-// 专属出口要先过一道可用性探测（proxyUsable）：探测未过或冷却中时沿用全局客户端。
+// 专属出口要先过一道可用性探测（proxyUsable）：探测未过或冷却中时沿用全局客户端；
+// 没有全局出口时不退（直连在受限网络里必然撞 DNS 污染），判据见 useAccountExit。
 func (s *Server) clientFor(acct *deepai.Account) *deepai.Client {
 	if acct == nil || strings.TrimSpace(acct.Proxy) == "" {
 		return s.Up
 	}
-	// 出口冷却中（连续传输失败 / 被 WAF 拦的 HTML 403）也退回全局出口：
-	// 这是「自动降级」而不是「弃号」——账号仍可继续服务，只是不再从这条出口出去。
-	if !s.proxyUsable(acct) || s.proxyCooling(acct) {
+	// 出口冷却中（连续传输失败 / 被 WAF 拦的 HTML 403）**不再改写路径选择**：
+	// 预检通过就用这条出口（见 useAccountExit）；冷却只影响调度排序。
+	// 2026-12-04 事故：冷却中退全局出口（本机没配 = 直连）→ 撞 DNS 污染超时 →
+	// 失败又记回同一条出口，冷却续到上限，出口再也用不上。
+	if !s.useAccountExit(acct) {
 		return s.Up
 	}
 	return s.proxyClients.getOrCreate(acct.Proxy, func() *deepai.Client {

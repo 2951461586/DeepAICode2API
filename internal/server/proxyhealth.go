@@ -30,11 +30,22 @@ func (s *Server) noteProxyResult(acct *deepai.Account, ok bool) {
 	if s == nil || s.proxyHealth == nil || acct == nil {
 		return
 	}
-	key := proxyKey(acct)
-	if key == "" {
-		return // 直连没有可观测的出口
+	s.proxyHealth.Report(proxyKey(acct), ok)
+}
+
+// useAccountExit 回答「这次请求能不能走账号绑定的专属出口」。
+//
+// 判据只有一条：**预检通过就用**。冷却台账（proxyHealth）只决定调度顺序
+// （PickAvoiding 把冷却中的出口排到候选末尾），**不改写路径选择**。
+//
+// 2026-12-04 线上事故：冷却参与路径选择后形成自锁——出口冷却 → 退回全局
+// 出口（本机没配，等于直连）→ 直连撞 DNS 污染超时 → 失败又记回同一条出口，
+// 把冷却续到上限 10 min → 预检每轮都成功但永远用不上，整整 2 小时零成功请求。
+func (s *Server) useAccountExit(acct *deepai.Account) bool {
+	if proxyKey(acct) == "" {
+		return false
 	}
-	s.proxyHealth.Report(key, ok)
+	return s.proxyUsable(acct)
 }
 
 // proxyCooling 报告账号绑定的出口是否正处于冷却窗口。
@@ -147,14 +158,25 @@ func (s *Server) probeProxy(key string) {
 	ctx, cancel := context.WithTimeout(context.Background(), proxyProbeTimeout)
 	defer cancel()
 	err := s.probeExit(ctx, key)
-
-	s.proxyProbe.record(key, err == nil)
+	s.recordProbeResult(key, err)
 
 	if err != nil {
 		logx.Warn("出口代理探测失败（沿用全局出口）", "proxy", proxy.ProxyLabel(key), "target", target, "err", err.Error())
 		return
 	}
 	logx.Info("出口代理可用，已启用专属出口", "proxy", proxy.ProxyLabel(key))
+}
+
+// recordProbeResult 落一次预检结论。
+//
+// 成功时必须顺手清冷却台账：冷却只能被「真实请求成功」解除，而冷却中恰好
+// 不发真实请求，不在这里清就是自我锁死（2026-12-04 线上事故）。
+func (s *Server) recordProbeResult(key string, err error) {
+	s.proxyProbe.record(key, err == nil)
+	if err != nil || s.proxyHealth == nil {
+		return
+	}
+	s.proxyHealth.Report(key, true)
 }
 
 // probeExit 是出口预检的两步组合：隧道探测（CONNECT / SOCKS5）+ 一次真实 GET。

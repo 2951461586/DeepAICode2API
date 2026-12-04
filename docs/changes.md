@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.2.1 | 116 | 出口冷却自锁：冷却又参与「走不走专属出口」的决策，退回全局出口（无全局出口 = 直连）后撞 DNS 污染失败，又把冷却续到上限，2 小时零成功请求；改为「预检通过就用」+ 预检成功清冷却，新增回归用例 |
 | v0.2.0 | 115 | 文档与治理债（无数据面改动）：README 994 → 227 行（八节平移成 `docs/*.md`，英文版同步瘦身）、`docs/changes.md` 492 KB 分卷、覆盖率门禁 12 → 22 包全覆盖 + 漏设断言、`deepai` / `gateway` 补包文档、控制台主区居中 + 收起侧栏时隐藏项目 Logo、`mask()` 与 `MaskSecret()` 去重 |
 | v0.1.45（部署） | 114 | 生产迁到 liziai 真 VM（root + systemd + CF 隧道 https://gw.liziai.cloud）：12 账号 ready / checkin 12/12 / chat 200；mihomo 住宅节点当班 0/28 可用，回退 UR 独立出口 |
 | v0.1.37 | 113 | 容器入 tailnet（userspace tailscaled + `TS_AUTHKEY`，无 key 时行为不变），让号池能用 tailnet 内网里的 mihomo 住宅出口；CF 隧道实测被边缘拒绝 CONNECT（400） |
@@ -68,6 +69,7 @@
 
 #### 条目 115–144 → [`docs/changes/entries-115-144.md`](changes/entries-115-144.md)
 
+- 116 2026-12-04 出口冷却自锁（2 小时零成功）：判据改为「预检通过就用」，冷却归回调度排序；预检成功清冷却（v0.2.1）
 - 115 2026-12-04 文档与治理债：README 拆分 / changes 分卷 / 覆盖率门禁补 10 包 / 包文档 / 控制台居中与收起时隐藏 Logo（v0.2.0）
 
 #### 条目 091–114 → [`docs/changes/entries-091-114.md`](changes/entries-091-114.md)

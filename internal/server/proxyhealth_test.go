@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 
@@ -119,5 +120,43 @@ func TestClassifyProbeResponse(t *testing.T) {
 		if !c.ok && err == nil {
 			t.Fatalf("%s：期望判为被拦，实际放行", c.name)
 		}
+	}
+}
+
+// TestProvenExitBeatsCooldown 固化 2026-12-04 线上事故（2 小时零成功请求）：
+// 冷却曾参与「走不走专属出口」的决策 → 冷却中退回全局出口（本机没配 = 直连）
+// → 直连撞 DNS 污染超时 → 这次失败又记回同一条出口、把冷却续到上限 →
+// 预检每轮都成功却永远用不上。现在冷却只影响调度排序，不写路径选择。
+func TestProvenExitBeatsCooldown(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	acct := &deepai.Account{ID: "a1", Proxy: "http://peer:1"}
+	key := proxyKey(acct)
+
+	// 预检通过过一次（缓存 10 min 内有效），随后真实请求失败让它进冷却。
+	s.proxyProbe.record(key, true)
+	s.noteProxyResult(acct, false)
+	if !s.proxyCooling(acct) {
+		t.Fatal("前置条件：出口应在冷却中")
+	}
+	if !s.useAccountExit(acct) {
+		t.Fatal("预检已通过的出口，冷却中也必须继续用（否则退直连必挂）")
+	}
+	if c := s.clientFor(acct); c == nil || c.Proxy != acct.Proxy {
+		t.Fatalf("clientFor 应返回专属出口客户端，实际 %+v", c)
+	}
+
+	// 预检成功要顺手清冷却：否则冷却只能靠真实请求解除，而冷却中不发真实请求。
+	s.recordProbeResult(key, nil)
+	if s.proxyCooling(acct) || s.ProxyCoolingCount() != 0 {
+		t.Fatal("预检成功应清掉冷却台账")
+	}
+
+	// 预检失败不进冷却（未证明可用的出口本来就不该被使用），但缓存要记下来。
+	s.recordProbeResult(key, errors.New("probe failed"))
+	if s.proxyCooling(acct) {
+		t.Fatal("预检失败只更新探测缓存，不该动冷却台账")
+	}
+	if s.useAccountExit(acct) {
+		t.Fatal("预检失败的出口不应再被使用")
 	}
 }
