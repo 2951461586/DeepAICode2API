@@ -22,14 +22,25 @@ function setStatus(msg) {
   el.textContent = msg;
 }
 
-function poll(refresh) {
+// isNetworkError 判断是否为「请求没拿到响应」（浏览器 TypeError / 超时 / 被中止）。
+//
+// 这类失败与「服务器回 4xx/5xx」不同：控制台页面跳转、切标签页、系统代理瞬断
+// 都会让它出现一次，不能当成登录失败。makeError 统一带 status，网络错误没有。
+function isNetworkError(e) {
+  return !e || e.status === undefined || e.status === 0;
+}
+
+function poll(refresh, retried) {
   if (!sid) return;
+  var mySid = sid;
   if (Date.now() > deadline) {
     stop();
     setStatus(t("登录会话已过期，请重新发起。"));
     return;
   }
   api("/admin/api/login/poll", { method: "POST", body: { session_id: sid } }).then(function (r) {
+    // 迟到的结果：粘贴/取消已经在别处收尾，不能再用它覆盖终态文案。
+    if (sid !== mySid) return;
     if (r.status === "ok") {
       stop();
       $("#oauthPanel").classList.add("hidden");
@@ -45,6 +56,13 @@ function poll(refresh) {
       setStatus(t("等待浏览器完成登录…"));
     }
   }).catch(function (e) {
+    if (sid !== mySid) return;
+    // 网络抖动先重试一次：登录会话在服务端还有 10 分钟，没必要因为一次
+    // 连接重置让用户重头再来。
+    if (!retried && isNetworkError(e) && Date.now() <= deadline) {
+      setTimeout(function () { poll(refresh, true); }, 1000);
+      return;
+    }
     stop();
     setStatus(t("轮询失败：{msg}", { msg: e.message }));
   });
@@ -94,6 +112,7 @@ export function initOAuth(opts) {
   // 粘贴回调 URL：Docker / 远程部署时浏览器停在 127.0.0.1:<port> 打不开，
   // 地址栏里的 code/state 仍然有效，交给网关兑换并完成入池。
   $("#oauthPaste").onclick = function () {
+    var mySid = sid;
     var raw = String(($("#oauthCallback") || {}).value || "").trim();
     if (!raw) { toast(t("先粘贴回调 URL"), "err"); return; }
     if (!sid) { toast(t("登录会话已过期，请重新发起。"), "err"); return; }
@@ -115,6 +134,10 @@ export function initOAuth(opts) {
       $("#oauthCallback").value = "";
       toast(t("登录成功：{user}", { user: (r.username || "") + (r.is_pro ? " (Pro)" : "") }), "ok");
       refresh();
-    }).catch(function (e) { stop(); setStatus(t("兑换失败：{msg}", { msg: e.message })); });
+    }).catch(function (e) {
+      if (sid !== mySid) return;
+      stop();
+      setStatus(t("兑换失败：{msg}", { msg: e.message }));
+    });
   };
 }

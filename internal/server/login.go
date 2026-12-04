@@ -17,6 +17,7 @@ import (
 	"deepaicode2api/internal/credimport"
 	"deepaicode2api/internal/deepai"
 	"deepaicode2api/internal/httpx"
+	"deepaicode2api/internal/logx"
 	"deepaicode2api/internal/machine"
 )
 
@@ -76,6 +77,7 @@ func (s *Server) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if err != nil {
 			s.finishLogin(session, nil, err)
+			logLoginExchangeFailure(session.ID, "loopback", err)
 			status, msg := loginFailure(err)
 			cw.Header().Set("Content-Type", "text/html; charset=utf-8")
 			cw.Header().Set("Cache-Control", "no-store")
@@ -101,6 +103,7 @@ func (s *Server) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		go func() { _ = session.srv.Serve(ln) }()
 	}
 	s.Login.put(session)
+	logx.Info("浏览器登录已发起", "session", loginLogID(id), "port", session.Port, "loopback", session.srv != nil)
 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"session_id": id,
@@ -265,6 +268,7 @@ func (s *Server) handleLoginCallback(w http.ResponseWriter, r *http.Request) {
 	cancel()
 	if xerr != nil {
 		s.finishLogin(session, nil, xerr)
+		logLoginExchangeFailure(session.ID, "paste", xerr)
 		_ = s.completeLogin(session) // 收尾：删会话、关本机监听
 		status, msg := loginFailure(xerr)
 		httpx.WriteErr(w, status, msg, "invalid_request_error")
@@ -381,6 +385,8 @@ func (s *Server) completeLogin(session *loginSession) map[string]any {
 	}
 	isNew := s.Store.UpsertAccount(acct)
 	s.persist()
+	logx.Info("登录成功并已入池", "session", loginLogID(session.ID), "account", acct.ID,
+		"new", isNew, "username", acct.Username)
 	s.Pool.ProbeAndSaveAsync(acct)
 
 	return map[string]any{
@@ -399,4 +405,27 @@ func errString(err error) string {
 		return ""
 	}
 	return fmt.Sprintf("%v", err)
+}
+
+// loginLogID 只取会话 id 前 8 位：足够把一次登录的几行日志串起来，
+// 又不会把完整 session id 写进日志（它等同于这次登录的临时凭据）。
+func loginLogID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+// logLoginExchangeFailure 记录兑换失败：带上游 error.code / HTTP 状态，
+// **不带** auth code 与任何凭据，容器日志里可直接检索 "登录兑换失败"。
+func logLoginExchangeFailure(sessionID, via string, err error) {
+	fields := []any{"session", loginLogID(sessionID), "via", via, "err", errString(err)}
+	var he *deepai.HTTPError
+	if errors.As(err, &he) {
+		fields = append(fields, "status", he.Status)
+		if code := he.Code(); code != "" {
+			fields = append(fields, "code", code)
+		}
+	}
+	logx.Warn("登录兑换失败", fields...)
 }
