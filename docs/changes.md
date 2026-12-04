@@ -11,6 +11,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.1.36（运营） | 112 | 独立 IP 出口（`unique_exit`）批量实测与代理池落地：https 子域名 URL 才可用（socks 端口是死的）、改池后要等预检完成再 checkin（否则全量 401 误判）、12 号共用 1 条出口 |
 | v0.1.36 | 111 | 控制台资源改按版本化 URL 输出（`?v=<version>`，服务端重写 import）：CDN 把 `/js/*.js` 缓存一天，导致发版后前端仍是旧逻辑（v0.1.35 的登录修复因此没生效） |
 | v0.1.35 | 110 | 浏览器登录收尾竞争：迟到的轮询结果不再覆盖终态（误报「轮询失败：Failed to fetch」）、网络抖动重试一次；新增登录发起 / 兑换失败 / 入池成功三行日志 |
 | v0.1.34 | 105–109 | 客户端 0.3.56 同步（客户端发出的字节零变更，只跟 `AppVersion`）+ 模型目录改为 **10 免费 / 18 付费**（`glm-5.4` 新增、`mimo-2.6-flash` 下线、`ergo-1.0` 转付费）+ `not_available` 改判为**出口 IP 级**（住宅出口打通真号 `/theos`）+ SOCKS5 探活 + 浏览器登录三层收口 |
@@ -7538,3 +7539,43 @@ v0.1.35 部署完成后 `/healthz` 已是 `v0.1.35`，但 `/js/oauth.js` 里 **�
   `ver` 为空时原样输出；
 - `gofmt -l` 干净、`go vet ./...`、`go test ./...`、`node scripts/console-smoke.mjs`、`scripts/lint.sh --no-test` 全过；
 - 部署后按 `GET /` 与 `GET /js/oauth.js?v=<ver>` 复核（见 §111.2 的判据）。
+
+## 112. 2026-12-04 独立 IP 出口（`unique_exit`）批量实测与落地口径（纯运营，无代码变更）
+
+### 112.1 结论先行
+
+URnetwork 的 `unique_exit` 是**真粘性**（同一 URL 出口 IP 恒定，`rotate-exit` 也不动），
+能过 DeepAI 的那条一旦找到，整套号池就能跑起来：本轮 12 个账号全部 `checkin` 200，
+`/v1/chat/completions` 200（`glm-5.3-flash` → `pong`）。
+
+但供给是**动态且稀缺**的：一晚之内建了约 60 条尝试，最终只有 1 条可用（`sa`，
+出口 `176.44.86.136`），其余要么 `no_unique_supply`、要么出口 IP 被判 VPN
+（`us/de/fr/gb/nl/se/fi/cz/at/es/kr/sg/in/tr/ae/hu/ph/vn/my` 等）。
+
+### 112.2 三个必须记住的口径
+
+1. **用 https 子域名 URL，不要用 socks5 端口。**
+   `https://<auth_token>.<proxy_host>:<https_proxy_port>`（TLS 即鉴权）可用；
+   同一 client 的 `socks5://<token>:@<host>:<socks_port>` 在这批上直接 `000`
+   （连接就失败），写进 `PROXY_POOL` 会让出口整体不可用。
+2. **改完 `PROXY_POOL` 要等 20–40 s 再 `checkin`。**
+   出口预检（`internal/proxy.Probe` + 一次真实 GET）没过时，`clientFor` 会**沿用全局出口**，
+   现象是「所有账号一起 401 `not_available`」——本轮两次被它误导，误以为账号被标记。
+   判据只有容器日志里的 `出口代理可用` / `出口代理探测失败`。
+   顺带更正：`pwvjkhiq1hwz`、`bharatarelli203`、`laoda0226`、`8gzfvzkw2s` 等此前判为
+   「账号级标记」的号，在干净出口上全部 200 —— **没有账号级标记这回事**，只有出口当时的质量。
+3. **清理要按「host:port」比对，不是按 URL 字符串。**
+   本轮一次清理脚本用 `url.split('@')` 取 host，对 https 形式（token 是**子域名**、没有 `@`）
+   全部匹配失败，把 6 条已验证可用的出口一起删了，直接把池子清空——恢复靠重建（又一轮筛选）。
+   正确做法：比对 `proxy_host:https_proxy_port`。
+
+### 112.3 落地
+
+- `PROXY_POOL`（线上环境变量）= 当前唯一可用的一条独立出口；12 个账号全部绑定它；
+- 独立 IP 名额有限，**没通过的要立刻 `POST /network/remove-client`**，否则下次 `no_unique_supply`；
+- 单条出口是单点：`sa` 一旦被判，全池立即 401，需要重跑「建 5~10 条 → 逐条 `/theos` 筛」的流程。
+
+### 112.4 后续
+
+供给会轮换，建议隔一段时间再跑一次批量建（每国一条、`/theos` 200 才留），
+把可用出口扩到 3~5 条，再按账号分配，避免全部压在一个 IP 上。
