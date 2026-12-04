@@ -16,6 +16,22 @@ DEEPAI2API_IMAGE=ghcr.io/2951461586/deepaicode2api-gw:latest \
 # 或固定某个 tag，工作站换镜像见 scripts/deploy-workstation.sh
 ```
 
+**镜像保留策略**：GHCR 上只留「当前版 + 上一版」（例如 `v0.2.0` / `latest` 与 `v0.1.45`），
+更早的 tag 连它的多架构子清单一起删。每个 release 会生成 5 个版本（1 个带 tag 的
+multi-arch index + 4 个平台清单）：**先删带 tag 的 index，再删时间戳更早的无 tag 清单**
+—— 反过来删子清单会先把 index 弄坏。
+需要 `gh` 的 `read:packages` + `delete:packages` scope：
+
+```bash
+gh auth refresh --hostname github.com -s read:packages,delete:packages
+gh api "user/packages/container/deepaicode2api-gw/versions?per_page=100" \
+  --jq '.[] | select((.metadata.container.tags|length)>0) | "\(.id)\t\(.metadata.container.tags|join(","))"'
+gh api -X DELETE "user/packages/container/deepaicode2api-gw/versions/<未保留的 id>"
+```
+
+删完用 `docker manifest inspect ghcr.io/2951461586/deepaicode2api-gw:<tag>` 抽查保留的 tag
+仍可拉、被删的 tag 确实已消失。
+
 **方式二：本机源码构建与单机回滚（`scripts/deploy.sh`）**：
 
 ```bash
