@@ -14,23 +14,33 @@ RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags "-s -w -X main.version=${VERSION}" \
     -o /out/deepaicode2api .
 
+FROM alpine:3.20 AS ts
+# 官方静态包：Alpine 3.20 的 tailscale 1.66 没有 --operator，容器里非 root 起不来。
+ARG TARGETARCH=amd64
+ARG TS_VERSION=1.106.4
+# hadolint ignore=DL3018
+RUN apk add --no-cache curl \
+    && curl -fsSL "https://pkgs.tailscale.com/stable/tailscale_${TS_VERSION}_${TARGETARCH}.tgz" -o /tmp/ts.tgz \
+    && tar -xzf /tmp/ts.tgz -C /tmp \
+    && install -m 0755 "/tmp/tailscale_${TS_VERSION}_${TARGETARCH}/tailscale" /usr/local/bin/tailscale \
+    && install -m 0755 "/tmp/tailscale_${TS_VERSION}_${TARGETARCH}/tailscaled" /usr/local/bin/tailscaled
+
 FROM alpine:3.20
 
 # hadolint ignore=DL3018
-# tailscale：容器入口脚本可选地把本容器接入 tailnet（userspace 模式），
-# 让号池能用 tailnet 内网里的住宅出口；没有 TS_AUTHKEY 时完全不启用。
-RUN apk add --no-cache ca-certificates tzdata tailscale su-exec \
+RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 10001 app \
     && mkdir -p /data /data/tailscale \
     && chown -R 10001:10001 /data
 
+COPY --from=ts /usr/local/bin/tailscale /usr/local/bin/tailscale
+COPY --from=ts /usr/local/bin/tailscaled /usr/local/bin/tailscaled
 COPY --from=build /out/deepaicode2api /usr/local/bin/deepaicode2api
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# 不用 USER 10001：用户态 tailscaled 与 `tailscale up` 需要 root，
-# 入口脚本在起完 tailnet 后用 su-exec 把网关进程 drop 回 app(10001)。
 WORKDIR /app
+USER 10001:10001
 
 ENV DEEPAI2API_HOST=0.0.0.0 \
     DEEPAI2API_PORT=10087 \
