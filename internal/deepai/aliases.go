@@ -42,6 +42,7 @@ const (
 	CodeEmailUnverified     = model.CodeEmailUnverified
 	CodeAuthRequired        = model.CodeAuthRequired
 	CodeInvalidAPIKey       = model.CodeInvalidAPIKey
+	CodeNotAvailable        = model.CodeNotAvailable
 	CodeInvalidReq          = model.CodeInvalidReq
 	CodeCheckInRefused      = model.CodeCheckInRefused
 	CodeTheosExhausted      = model.CodeTheosExhausted

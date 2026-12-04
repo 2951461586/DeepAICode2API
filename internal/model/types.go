@@ -18,8 +18,9 @@ const (
 	LaneVersion = "8"
 
 	// AppVersion 是上游据以识别客户端版本的应用版本号（心跳 v= 与 Proof 签到证明 v 字段）。
-	// 0.3.53 / 0.3.54 / 0.3.55 与 0.3.52 的 wire protocol 逐项复核零变更（见 docs/changes.md §88 / §99 / §102 / §105）。
-	AppVersion = "0.3.55"
+	// 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 与 0.3.52 的 wire protocol 逐项复核零变更
+	//（见 docs/changes.md §88 / §99 / §102 / §105 / §107）。
+	AppVersion = "0.3.56"
 
 	// DesktopUserAgent 是桌面端访问赞助位渲染代理（/gravity-display-proxy）时
 	// 使用的 User-Agent。
@@ -64,6 +65,12 @@ const (
 	CodeAuthRequired    = "auth_required"
 	CodeInvalidAPIKey   = "invalid_api_key"
 	CodeInvalidReq      = "invalid_request_error"
+	// CodeNotAvailable 是「当前出口被上游判为 VPN / 地区不可用」：
+	//
+	// 2026-12-04 实测确认它判的是**出口 IP**（同一账号换住宅出口就通），
+	// `/theos`、`/chat/completions`、`/desktop_auth/exchange/` 都会回它。
+	// 它不能当成「登录已过期」——那会让用户反复重发登录而不是换出口。
+	CodeNotAvailable = "not_available"
 	// CodeCheckInRefused 是签到被限流：账号本身没坏，推理仍可用，
 	// 但当天不能再签到 —— 会一直落在替身模型分支直到明天。
 	CodeCheckInRefused = "check_in_refused"
@@ -143,7 +150,7 @@ const (
 
 // SignInOrigin 返回浏览器登录页应使用的上游源。
 //
-// 与桌面端 0.3.50–0.3.55（src/deepai/api.ts: deepAISignInUrl）一致：
+// 与桌面端 0.3.50–0.3.56（src/deepai/api.ts: deepAISignInUrl）一致：
 // 生产双域名（api.deepai.org / api2.deepai.org）统一钉死在 api.deepai.org，
 // 避免 OAuth 登录页跳转到 api2；非生产覆盖（自建代理 / 本地测试桩）原样保留。
 func SignInOrigin(apiOrigin string) string {

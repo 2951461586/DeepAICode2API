@@ -17,6 +17,9 @@ import (
 //   - glyph-cluster：260k 完整，320k 硬拒绝，与目录 256k 一致，取 256000；
 //   - 其余 9 个免费模型：320k 完整，等于目录标称值。
 //
+// 2026-12-04 目录复核：`mimo-2.6-flash` 已下线（表项保留，上游重新上线时按旧实测
+// 140k 处理仍安全）；`ergo-1.0` 改为付费，走通用 cap。
+//
 // 未列在此表的模型（含付费模型）走 min(标称值, catalogContextCap)。
 var perModelContextWindow = map[string]int{
 	"mimo-2.6-flash": 140000,

@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-// ErrUnsupportedScheme 表示代理串能解析，但不是我们实现的三种之外的类型。
+// ErrUnsupportedScheme 表示代理串能解析，但不是我们实现的四种（http / https /
+// socks5 / socks5h）之外的 scheme。
 var ErrUnsupportedScheme = errors.New("proxy: unsupported scheme")
 
 // Parse 规范化并校验代理串。
@@ -47,43 +48,59 @@ func Parse(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// Probe 验证代理能否把 target（host:port）穿透出去：发 HTTP CONNECT，看是否 2xx。
+// Probe 验证代理能否把 target（host:port）穿透出去。
 //
-// 只实现 http / https（CONNECT）。socks5 与不支持的 scheme 返回 ErrUnsupportedScheme，
-// 调用方应当把它当成「未知」而不是「可用」——线上宁可先走全局出口，也不要凭猜测换道。
+// http / https 发 CONNECT 并检查 2xx；socks5 / socks5h 走 RFC 1928 握手 +
+// CONNECT（用户名/密码认证按 RFC 1929）。两种 scheme 失败都返回可读原因，
+// 调用方据此决定「要不要把这个出口当真」：
+//   - 错误说明是凭据 / 规则 / 目标不可达 → 这条出口对本网关不可用；
+//   - ErrUnsupportedScheme → 未知类型，按“不可用”保守处理（宁可走全局出口）。
 func Probe(ctx context.Context, raw, target string) error {
 	u, err := Parse(raw)
 	if err != nil {
 		return err
 	}
-	switch u.Scheme {
-	case "http", "https":
-	case "socks5", "socks5h":
-		return ErrUnsupportedScheme
+
+	conn, err := dialProxy(ctx, u)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	}
 
+	switch u.Scheme {
+	case "http", "https":
+		return probeHTTPConnect(conn, u, target)
+	case "socks5", "socks5h":
+		return probeSOCKS5(conn, u, target)
+	}
+	return fmt.Errorf("%w: %q", ErrUnsupportedScheme, u.Scheme)
+}
+
+// dialProxy 建立到代理本身的连接（https 代理在这里完成 TLS）。
+func dialProxy(ctx context.Context, u *url.URL) (net.Conn, error) {
 	d := net.Dialer{Timeout: 5 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", u.Host)
 	if err != nil {
-		return fmt.Errorf("proxy: 连不上出口: %w", err)
+		return nil, fmt.Errorf("proxy: 连不上出口: %w", err)
 	}
-	defer conn.Close()
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(5 * time.Second)
+	if u.Scheme != "https" {
+		return conn, nil
 	}
-	_ = conn.SetDeadline(deadline)
+	tc := tls.Client(conn, &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12})
+	if err := tc.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("proxy: TLS 握手失败: %w", err)
+	}
+	return tc, nil
+}
 
-	if u.Scheme == "https" {
-		host := u.Hostname()
-		tc := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-		if err := tc.HandshakeContext(ctx); err != nil {
-			return fmt.Errorf("proxy: TLS 握手失败: %w", err)
-		}
-		// 后续读写都走 TLS 连接；Close 由外层的 conn 负责（tc 只是包装）。
-		conn = tc
-	}
-
+// probeHTTPConnect 在 http / https 代理上发 CONNECT，检查 2xx。
+func probeHTTPConnect(conn net.Conn, u *url.URL, target string) error {
 	var req strings.Builder
 	req.WriteString("CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n")
 	if u.User != nil {

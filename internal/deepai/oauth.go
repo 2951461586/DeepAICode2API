@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -156,6 +157,10 @@ func (c *Client) ExchangeCode(ctx context.Context, code, verifier string) (*Cred
 		APIKey   string `json:"api_key"`
 		Username string `json:"username"`
 		IsPro    bool   `json:"is_pro"`
+		// 0.3.56 起兑换响应可以带回账号身份（桌面端会校验并落盘）。
+		// 用指针区分「字段缺失」与「值为空」。
+		AccountID        *string   `json:"account_id"`
+		LegacyAccountIDs *[]string `json:"legacy_account_ids"`
 	}
 	if err := json.Unmarshal(respBody, &out); err != nil {
 		return nil, fmt.Errorf("登录响应解析失败: %w", err)
@@ -163,5 +168,43 @@ func (c *Client) ExchangeCode(ctx context.Context, code, verifier string) (*Cred
 	if out.APIKey == "" || strings.ContainsAny(out.APIKey, "\r\n") {
 		return nil, errors.New("登录响应缺少有效 API Key")
 	}
+	if err := validateSignInIdentity(out.AccountID, out.LegacyAccountIDs); err != nil {
+		return nil, err
+	}
 	return &Credentials{APIKey: out.APIKey, Username: out.Username, IsPro: out.IsPro}, nil
+}
+
+// 桌面端 0.3.56 对兑换响应里的账号身份做形状校验：
+//
+//	account_id          十进制数字串，首位非 0，最多 20 位；
+//	legacy_account_ids  64 位小写 hex 的数组，且只有在 account_id 同时存在时才允许出现。
+//
+// 网关不参与桌面端的「历史账号迁移」，所以只做形状校验：形状不对说明响应被篡改或
+// 上游改了契约，宁可拒登录，也不把一个可疑的 Key 写进号池。
+// 有意**不**校验 legacy_account_ids 是否包含 sha256(api_key)：那个哈希的盐由桌面端
+// 私有约定（deepAIAccountId）决定，猜错会把正常登录全部拒掉；对网关没有实际收益。
+var (
+	stableAccountIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
+	legacyAccountIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+)
+
+func validateSignInIdentity(accountID *string, legacy *[]string) error {
+	if accountID != nil && !stableAccountIDPattern.MatchString(*accountID) {
+		return errors.New("登录响应里的 account_id 格式非法")
+	}
+	if legacy == nil {
+		return nil
+	}
+	if accountID == nil {
+		return errors.New("登录响应带回 legacy_account_ids 却缺少 account_id")
+	}
+	if len(*legacy) == 0 {
+		return errors.New("登录响应里的 legacy_account_ids 为空")
+	}
+	for _, id := range *legacy {
+		if !legacyAccountIDPattern.MatchString(id) {
+			return errors.New("登录响应里的 legacy_account_ids 含非法项")
+		}
+	}
+	return nil
 }

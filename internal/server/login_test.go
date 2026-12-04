@@ -484,3 +484,62 @@ func TestLoginPKCEUsesExchangeV2(t *testing.T) {
 	}
 	s.Pool.Wait()
 }
+
+// 兑换已在 TTL 内完成、但轮询晚到时，必须返回结果而不是「过期」：
+// code 已经作废，报过期等于让用户白丢一次成功登录。
+func TestLoginPollPrefersResultOverTTL(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/theos") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"enabled":true,"balance":"200","granted":"200","lane_version":8}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	s, _ := newTestServer(t, u)
+
+	sess := &loginSession{ID: "late", State: "st", Created: time.Now().Add(-2 * loginTTL)}
+	sess.setResult(&loginResult{Creds: &deepai.Credentials{APIKey: "late-key", Username: "late-user"}})
+	s.Login.put(sess)
+
+	rec := do(t, s, http.MethodPost, "/admin/api/login/poll", "", `{"session_id":"late"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login/poll 应 200，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"status":"ok"`) {
+		t.Fatalf("已有兑换结果时不应报 expired: %s", rec.Body.String())
+	}
+	s.Pool.Wait()
+}
+
+// 出口被判 VPN（not_available）时，提示必须指向「换出口」，而不是「code 已用过」：
+// 这两件事都是 401 量级，混成一句话会让用户反复重发登录。
+func TestLoginCallbackReportsNotAvailable(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/desktop_auth/exchange/") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":{"code":"not_available","type":"not_available","message":"DeepAI is not available with a VPN."}}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	s, _ := newTestServer(t, u)
+
+	sid, state := startLogin(t, s)
+	cb := "http://127.0.0.1:34105/auth-callback?code=abc&state=" + state
+	rec := do(t, s, http.MethodPost, "/admin/api/login/callback", "",
+		`{"session_id":"`+sid+`","callback":"`+cb+`"}`)
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("not_available 应 502，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "出口") {
+		t.Fatalf("提示应指向换出口: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "只能兑换一次") {
+		t.Fatalf("不应把出口问题说成 code 过期: %s", rec.Body.String())
+	}
+	if s.Login.get(sid) != nil {
+		t.Error("兑换失败后会话应被清理")
+	}
+}

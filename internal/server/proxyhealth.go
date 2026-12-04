@@ -68,14 +68,14 @@ func proxyKey(acct *deepai.Account) string {
 //
 // 为什么需要它：代理串缺 scheme 时旧实现会静默退回全局代理（见
 // deepai.NewClientWithFingerprint 的注释）。修好解析之后，一批「从来没被真正
-// 用过」的住宅代理会突然生效——线上不能拿它们赌博，所以先用一次 CONNECT
+// 用过」的住宅代理会突然生效——线上不能拿它们赌博，所以先用一次隧道探测
 // 探测确认能穿透到上游，**探测通过才启用专属出口**；未知 / 失败一律沿用
 // 全局出口（与修复前一致），不会因为一条坏代理把请求打挂。
 
 const (
 	// proxyProbeTTL 是探测结论的缓存时长：代理好坏是分钟级事实。
 	proxyProbeTTL = 10 * time.Minute
-	// proxyProbeTimeout 是单次出口预检预算（CONNECT + 一次真实 GET 共用）。
+	// proxyProbeTimeout 是单次出口预检预算（隧道探测 + 一次真实 GET 共用）。
 	//
 	// 6s 太短：住宅代理冷启动实测 6–8s（bundle-5 首次全部超时、回探 1.1–4.4s；
 	// bundle-7 两条能用的 6.1s / 7.7s），会被误判成不可用。预检完全在后台，
@@ -138,7 +138,7 @@ func (s *Server) proxyUsable(acct *deepai.Account) bool {
 // probeProxy 在后台跑一次出口预检并落缓存。
 //
 // 两步都不省：
-//  1. CONNECT 到上游 host:443 —— 证明 TCP/TLS/代理隧道通；
+//  1. 隧道探测到上游 host:443（HTTP CONNECT / SOCKS5 CONNECT）—— 证明 TCP/TLS/代理隧道通；
 //  2. 经出口真发一次 `GET /deepai_code/theos`（不带 Api-Key）—— 证明这个出口 IP
 //     没有被上游 WAF 拦。2026-11-22 踩过：6 条新出口 CONNECT 全通，其中 3 条
 //     一请求就 `403 <html>nginx/1.24.0`，只有发真请求才能分辨。
@@ -157,7 +157,7 @@ func (s *Server) probeProxy(key string) {
 	logx.Info("出口代理可用，已启用专属出口", "proxy", proxy.ProxyLabel(key))
 }
 
-// probeExit 是出口预检的两步组合：CONNECT 隧道 + 一次真实 GET。
+// probeExit 是出口预检的两步组合：隧道探测（CONNECT / SOCKS5）+ 一次真实 GET。
 func (s *Server) probeExit(ctx context.Context, raw string) error {
 	if err := proxy.Probe(ctx, raw, s.upstreamTarget()); err != nil {
 		return err
