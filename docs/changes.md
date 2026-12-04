@@ -11,6 +11,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.1.37 | 113 | 容器入 tailnet（userspace tailscaled + `TS_AUTHKEY`，无 key 时行为不变），让号池能用 tailnet 内网里的 mihomo 住宅出口；CF 隧道实测被边缘拒绝 CONNECT（400） |
 | v0.1.36（运营） | 112 | 独立 IP 出口（`unique_exit`）批量实测与代理池落地：https 子域名 URL 才可用（socks 端口是死的）、改池后要等预检完成再 checkin（否则全量 401 误判）、12 号共用 1 条出口 |
 | v0.1.36 | 111 | 控制台资源改按版本化 URL 输出（`?v=<version>`，服务端重写 import）：CDN 把 `/js/*.js` 缓存一天，导致发版后前端仍是旧逻辑（v0.1.35 的登录修复因此没生效） |
 | v0.1.35 | 110 | 浏览器登录收尾竞争：迟到的轮询结果不再覆盖终态（误报「轮询失败：Failed to fetch」）、网络抖动重试一次；新增登录发起 / 兑换失败 / 入池成功三行日志 |
@@ -7579,3 +7580,58 @@ URnetwork 的 `unique_exit` 是**真粘性**（同一 URL 出口 IP 恒定，`ro
 
 供给会轮换，建议隔一段时间再跑一次批量建（每国一条、`/theos` 200 才留），
 把可用出口扩到 3~5 条，再按账号分配，避免全部压在一个 IP 上。
+
+## 113. 2026-12-04 容器接入 tailnet（userspace tailscaled）+ CF 隧道为何不可用（v0.1.37）
+
+### 113.1 背景
+
+号池的住宅出口放在另一台机器（liziai）的 mihomo 上，其中 `RESI-BRINGYOUR-1/2` 两个住宅节点
+`/theos` 实测 200。但网关（Altare / 阿姆斯特丹）连不到那台机器：
+
+| 路径 | 实测 |
+| --- | --- |
+| 公网 `106.12.35.30:17915` | 网关侧 `dial tcp … i/o timeout`；liziai 上抓包日志 **0 包**（云厂商入站就挡在机器外） |
+| tailnet `100.102.148.11:17915` | 只有已入网的机器可达 |
+| **Cloudflare Tunnel**（命名隧道 + 自有域名 + 认证 listener） | 明文 HTTP 能过（200），但 **CONNECT 被 CF 边缘拒绝**：`HTTP/1.1 400 Bad Request` + `Server: cloudflare` —— 不能当 HTTPS 代理用；顺带 `trycloudflare` 快速隧道直接 429 |
+
+所以只剩一条路：**让容器自己进 tailnet**。
+
+### 113.2 做法：userspace tailscaled + 入口脚本
+
+- `Dockerfile`：`apk add tailscale`（Alpine 3.20 community 有 1.66.4，两架构都有），
+  `ENTRYPOINT` 换成 `scripts/docker-entrypoint.sh`，`CMD ["deepaicode2api"]`；
+- `scripts/docker-entrypoint.sh`：设了 `TS_AUTHKEY` 才启动
+  `tailscaled --tun=userspace-networking --socks5-server=127.0.0.1:1055
+  --state=/data/tailscale/tailscaled.state`，然后 `tailscale up --authkey … --accept-dns=false`，
+  等拿到 `100.x` 再 `exec deepaicode2api`；**没设 `TS_AUTHKEY` 时行为与以前完全一致**；
+- 用 userspace 模式的理由：容器里没有 `/dev/net/tun`，也拿不到 `NET_ADMIN`（镜像以 uid 10001 运行）；
+  userspace 只走用户态 socket，普通用户可跑；
+- 状态落在 `/data/tailscale/`（持久卷），重启复用，不会每次重新登录。
+
+### 113.3 落地方式（运维）
+
+```bash
+altr docker env set deepaicode2api TS_AUTHKEY=tskey-auth-…      # secret，只写一次
+altr docker set deepaicode2api --tag v0.1.37                    # 重部署
+altr docker env set deepaicode2api \
+  PROXY_POOL='http://gw:<pw>@100.102.148.11:17915,http://gw:<pw>@100.102.148.11:17916'
+```
+
+对端（liziai）用 mihomo `listeners` 给每个住宅节点单开一个带认证的 http 口：
+
+```yaml
+listeners:
+- name: gw-resi-1
+  port: 17915
+  proxy: RESI-BRINGYOUR-1
+  type: http
+  users: [{username: gw, password: <pw>}]
+```
+
+实测（liziai 本机）：17915 → 107.180.146.x、17916 → 70.187.228.155，两个都 `/theos` 200。
+
+### 113.4 口径
+
+- 认证放在 mihomo listener 上（`users:`），不靠「端口不可达」当安全边界；
+- 这些端口只在 tailnet 内监听，公网不暴露；
+- 改 `PROXY_POOL` 后仍要等 20–40s 预检再 `checkin`（§112 的坑同样适用）。
