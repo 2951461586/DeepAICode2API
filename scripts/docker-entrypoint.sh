@@ -9,6 +9,9 @@
 # 没有 TS_AUTHKEY 时行为与以前完全一致（直接 exec 网关），不影响现有部署。
 set -e
 
+# 平台给的运行身份（tailscale 要求在 root 下才能设 operator，先把它打出来）。
+echo "[entrypoint] uid=$(id -u) user=$(id -un) home=${HOME:-?}"
+
 # 镜像里的 tailscaled 是官方静态包（1.106，Alpine 自带的 1.66 没有 --operator）。
 # --operator 把网关用户授权为 daemon 的操作者，否则非 root 的 `tailscale up`
 # 会被 "Use 'sudo tailscale ...' or --operator" 拒绝。
