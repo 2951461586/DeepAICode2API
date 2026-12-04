@@ -23,7 +23,6 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 		--socks5-server=127.0.0.1:1055 \
 		--state="$TS_STATE_DIR/tailscaled.state" \
 		--socket="$TS_SOCK" \
-		--operator="$(id -un)" \
 		--port="${TS_PORT:-41641}" &
 	TS_PID=$!
 
@@ -37,6 +36,10 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 		i=$((i + 1))
 		sleep 1
 	done
+
+	# 1.106 的 tailscaled 没有 --operator（1.66 也没有，试过两次），改由 CLI 设定：
+	# 这一步失败不致命，下面 up 失败会把原因打出来，网关照常启动。
+	tailscale --socket="$TS_SOCK" set --operator="$(id -un)" 2>&1 | sed 's/^/[tailscale] /' || true
 
 	# 首次用 authkey 登录；已登录时这条只是空操作（状态存在 /data 卷里）。
 	tailscale --socket="$TS_SOCK" up \
