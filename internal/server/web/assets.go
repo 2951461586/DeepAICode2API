@@ -3,7 +3,7 @@
 //
 // 这些资源原先是 internal/server 里的一个 embed.FS + 200 行服务代码，与路由和
 // 协议实现混在一起。资源在编译期固定、无运行时依赖，因此独立成包后：
-//   - internal/server 只需要 `web.ServeAsset(w, r, name)`；
+//   - internal/server 只需要 `web.ServeAssetVersion(w, r, name, version)`；
 //   - 资源路径的合法性（白名单）仍留在路由层，embed 不打开展示；
 //   - 契约测试（console_*.go）可以直接对 web 包断言。
 package web
@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -140,12 +141,19 @@ func assetETag(name string, raw []byte) string {
 }
 
 // ServeAsset 输出一个内嵌资源（页面 / 样式 / 脚本 / 图标）。
-func ServeAsset(w http.ResponseWriter, r *http.Request, name string) {
+// ServeAssetVersion 输出内嵌资源，并把 ver 追加到资源 URL 上（见 versioned）。
+//
+// 没有它，控制台一旦放在 CDN 后面（实测 Altare 的 *.go.altare.global 走 Cloudflare），
+// /js/*.js 会被边缘缓存在**路径**这个键上：发新版本后 HTML 是新的、模块还是旧的，
+// 前端行为与二进制版本对不上（v0.1.35 发版即踩到：新 oauth.js 拿不到）。
+// 路径不变、只改缓存键，导入关系与打包方式都不用动。
+func ServeAssetVersion(w http.ResponseWriter, r *http.Request, name, ver string) {
 	raw, err := Read(name)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	raw = versioned(raw, name, ver)
 	h := w.Header()
 	h.Set("Content-Type", assetType(name))
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -168,3 +176,33 @@ func ServeAsset(w http.ResponseWriter, r *http.Request, name string) {
 	}
 	_, _ = w.Write(raw)
 }
+
+// versioned 给模块导入与页面引用追加 `?v=<ver>`：路径不变，缓存键随版本变化。
+//
+// 只处理三类位置，避免误伤正文里的字符串：
+//   - JS 静态导入 `from "./x.js"` / 动态 `import("./x.js")`；
+//   - HTML 的 `<script src="/js/…">` 与 `<link href="/style.css">`。
+func versioned(raw []byte, name, ver string) []byte {
+	if ver == "" {
+		return raw
+	}
+	switch {
+	case strings.HasSuffix(name, ".js"):
+		raw = jsImportRE.ReplaceAll(raw, []byte("$1$2?v="+ver+"$3"))
+		raw = jsDynamicImportRE.ReplaceAll(raw, []byte("$1$2?v="+ver+"$3"))
+	case strings.HasSuffix(name, ".html"):
+		raw = htmlRefRE.ReplaceAll(raw, []byte("$1?v="+ver+"$2"))
+	}
+	return raw
+}
+
+var (
+	// jsImportRE 只认真正的 import/export 语句里的 `from "…"`：
+	// 前面必须有语句起始的 import/export，避免把正文里 "from './x.js'" 这样的
+	// 普通字符串也改掉（$1 前缀含引号，$2 specifier，$3 收尾引号）。
+	jsImportRE = regexp.MustCompile(`((?:^|[\n;])\s*(?:import|export)\b[^;]*?\bfrom\s*["'])(\.\.?/[^"'?]+\.js)(["'])`)
+	// jsDynamicImportRE 覆盖 `import("./x.js")`。
+	jsDynamicImportRE = regexp.MustCompile(`(\bimport\s*\(\s*["'])(\.\.?/[^"'?]+\.js)(["'])`)
+	// htmlRefRE 覆盖页面里的脚本与样式引用；带 ? 的（已版本化）不会被重复追加。
+	htmlRefRE = regexp.MustCompile(`((?:src|href)=["']/(?:js/[^"'?]+\.js|style\.css))(["'])`)
+)

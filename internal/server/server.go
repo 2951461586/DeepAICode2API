@@ -174,7 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/login/open", s.handleLoginOpen)
 
 	// 口令登录页：控制台顶栏不再放口令输入框，未登录时跳到这里。
-	mux.HandleFunc("/login", serveLogin)
+	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) { serveLogin(w, r, s.Version) })
 	// 口令校验入口：只回答“这个口令对不对”，不返回任何敏感信息。
 	mux.HandleFunc("/admin/api/auth", s.withAdminAuth(s.handleAdminAuth))
 
@@ -295,5 +295,5 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusNotFound, "未找到该路径", "invalid_request_error")
 		return
 	}
-	serveConsole(w, r)
+	serveConsole(w, r, s.Version)
 }

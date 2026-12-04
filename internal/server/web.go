@@ -14,15 +14,15 @@ import (
 // 与资源内容无关。
 
 // serveConsole 输出控制台单页。
-func serveConsole(w http.ResponseWriter, r *http.Request) {
-	web.ServeAsset(w, r, "index.html")
+func serveConsole(w http.ResponseWriter, r *http.Request, ver string) {
+	web.ServeAssetVersion(w, r, "index.html", ver)
 }
 
 // serveLogin 输出管理口令登录页（/login）。
 //
 // 与控制台同一套静态资源与响应头；页面只做一件事：验一次口令后跳到 /。
-func serveLogin(w http.ResponseWriter, r *http.Request) {
-	web.ServeAsset(w, r, "login.html")
+func serveLogin(w http.ResponseWriter, r *http.Request, ver string) {
+	web.ServeAssetVersion(w, r, "login.html", ver)
 }
 
 // handleConsoleAsset 响应 /style.css、/favicon.ico、/apple-touch-icon.png 与 /js/<name>.js。
@@ -69,5 +69,5 @@ func (s *Server) handleConsoleAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	web.ServeAsset(w, r, name)
+	web.ServeAssetVersion(w, r, name, s.Version)
 }
