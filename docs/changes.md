@@ -11,6 +11,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.1.35 | 110 | 浏览器登录收尾竞争：迟到的轮询结果不再覆盖终态（误报「轮询失败：Failed to fetch」）、网络抖动重试一次；新增登录发起 / 兑换失败 / 入池成功三行日志 |
 | v0.1.34 | 105–109 | 客户端 0.3.56 同步（客户端发出的字节零变更，只跟 `AppVersion`）+ 模型目录改为 **10 免费 / 18 付费**（`glm-5.4` 新增、`mimo-2.6-flash` 下线、`ergo-1.0` 转付费）+ `not_available` 改判为**出口 IP 级**（住宅出口打通真号 `/theos`）+ SOCKS5 探活 + 浏览器登录三层收口 |
 | v0.1.33 | 104 | issue #8：控制台密钥列表保持默认脱敏，新增 `POST /admin/api/keys` `action=reveal`（`Cache-Control: no-store`）与行内「显示 / 隐藏」/ 一键「复制」（剪贴板不可用时退回 `secretDialog`） |
 | v0.1.32 | 102、103 | 客户端 0.3.54 同步复核（wire protocol 零变更，只跟 `AppVersion`）+ 协议细项对齐（Proof 最新 nonce / `/exchange/v2/` 重试 / `SignInURL` 钉死域名 / 常驻 JSONL helper）+ P0–P2 前端可访问性、大文件拆分、Server 瘦身与 12 包覆盖率门禁 + 11-30 免费模型分词器与校准行为指纹双维度实测 |
@@ -7446,3 +7447,52 @@ schema 与文档渲染不一致**：`initial_device_state` 要放在 `proxy_conf
 - `gofmt -l` 干净、`go vet ./...`、`go test ./...` 全绿（新增 SOCKS5 5 例、登录 2 例、兑换身份 8 例）；
 - 真号侧：socks5 出口经网关预检启用并发出 `/theos`（出口被判 VPN 属预期，见 §108.6）；
 - 粘性 IP：`unique_exit` 出口 IP 三次一致，`rotate-exit` 不变；residential 供给当天为空。
+
+## 110. 2026-12-04 浏览器登录：`轮询失败：Failed to fetch` 的根因与收尾竞争（v0.1.35）
+
+### 110.1 症状
+
+线上（v0.1.34）粘贴回调 URL 后控制台报 **`轮询失败：Failed to fetch`**，粘贴用的回调是
+`http://127.0.0.1:46261/auth-callback?code=…&state=8403…`。检查时该会话已 404（code 一次性、已作废），
+实例存活且 uptime 已超 10 分钟 —— **不是进程重启**。
+
+### 110.2 根因：迟到的轮询把终态盖掉
+
+`Failed to fetch` 是浏览器级 `TypeError`：请求**没有拿到响应**（连接被重置 / 系统代理掐断 /
+页面在请求飞行途中被导航走）。网关的 4xx/5xx 都会带中文文案与状态码，不会出现这句。
+
+而控制台的轮询是每 2 s 一次 `POST /admin/api/login/poll`，收尾路径有三条会**中止在途请求**：
+
+1. 粘贴回调成功 → `stop()`；
+2. 取消 / 会话过期 → `stop()`；
+3. 任一请求 401 → `decodeResponse` 清口令并 `location.replace("/login")` —— **页面跳走，在途 fetch 直接中止**。
+
+旧代码里 `poll()` 的 `.catch` **无条件** `stop()` + `setStatus("轮询失败：…")`，于是那条被中止的
+请求把真实结果（甚至刚才的「登录成功」提示）盖成了 `Failed to fetch`。第 3 条最常见：会话里的
+管理口令是旧的 → 401 → 跳登录页 → 在途轮询中止 → 看到的就是这句。
+
+### 110.3 修复
+
+- `oauth.js`：`poll()` 记住本次 `mySid`，**会话已在别处收尾时丢弃迟到结果与错误**；
+  粘贴流程同样加保护。网络类错误（`status` 缺失的 TypeError/超时）先 1 s 重试一次，
+  仍失败才报错停表 —— 一次连接抖动不该让 10 分钟有效的登录重头再来。
+- 语义澄清：`state` 是会话的 CSRF 值，**不是** `session_id`；粘贴要用控制台里那次会话。
+
+### 110.4 顺带补的日志（此前的真正空白）
+
+登录链路在容器日志里**完全不可见**（`/admin/api/logs` 只记推理请求），所以线上出问题时只能靠猜。
+现在三行、均不含凭据（不记 code、不记 Key、session 只取前 8 位）：
+
+```
+浏览器登录已发起      session=xxxxxxxx port=46261 loopback=true
+登录兑换失败          session=xxxxxxxx via=paste|loopback status=401 code=not_available err=…
+登录成功并已入池      session=xxxxxxxx account=f4c3e26c8cc7ab1b new=false username=…
+```
+
+排障顺序因此变成可判定的：日志里「已发起」之后没有下文 → 请求没到网关（网络/代理/跳转）；
+有「兑换失败」→ 看 `status`/`code`（`not_available` 就是出口被判 VPN，见 §108）；有「已入池」→ 前端收尾问题。
+
+### 110.5 验证
+
+`gofmt -l` 干净、`go vet ./...`、`go test ./...` 全绿；`node scripts/console-smoke.mjs` 全过；
+`sh scripts/lint.sh --no-test` 通过。
