@@ -11,6 +11,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.1.36 | 111 | 控制台资源改按版本化 URL 输出（`?v=<version>`，服务端重写 import）：CDN 把 `/js/*.js` 缓存一天，导致发版后前端仍是旧逻辑（v0.1.35 的登录修复因此没生效） |
 | v0.1.35 | 110 | 浏览器登录收尾竞争：迟到的轮询结果不再覆盖终态（误报「轮询失败：Failed to fetch」）、网络抖动重试一次；新增登录发起 / 兑换失败 / 入池成功三行日志 |
 | v0.1.34 | 105–109 | 客户端 0.3.56 同步（客户端发出的字节零变更，只跟 `AppVersion`）+ 模型目录改为 **10 免费 / 18 付费**（`glm-5.4` 新增、`mimo-2.6-flash` 下线、`ergo-1.0` 转付费）+ `not_available` 改判为**出口 IP 级**（住宅出口打通真号 `/theos`）+ SOCKS5 探活 + 浏览器登录三层收口 |
 | v0.1.33 | 104 | issue #8：控制台密钥列表保持默认脱敏，新增 `POST /admin/api/keys` `action=reveal`（`Cache-Control: no-store`）与行内「显示 / 隐藏」/ 一键「复制」（剪贴板不可用时退回 `secretDialog`） |
@@ -7496,3 +7497,44 @@ schema 与文档渲染不一致**：`initial_device_state` 要放在 `proxy_conf
 
 `gofmt -l` 干净、`go vet ./...`、`go test ./...` 全绿；`node scripts/console-smoke.mjs` 全过；
 `sh scripts/lint.sh --no-test` 通过。
+
+## 111. 2026-12-04 发版后前端仍是旧的：CDN 把 `/js/*.js` 缓存了一天（v0.1.36）
+
+### 111.1 现场
+
+v0.1.35 部署完成后 `/healthz` 已是 `v0.1.35`，但 `/js/oauth.js` 里 **没有**新逻辑
+（`mySid` / `isNetworkError` 一个都搜不到）——也就是说 §110 的登录修复对用户不可见。
+
+### 111.2 根因：缓存键只有路径
+
+`*.go.altare.global` 走 Cloudflare（响应头 `CF-Ray` / `CF-Cache-Status`）。对比同一文件：
+
+| 请求 | CF 行为 | 响应头 | 内容 |
+| --- | --- | --- | --- |
+| `GET /js/oauth.js` | **HIT**（Age 9s） | `Cache-Control: public, max-age=86400` | 旧（无 `mySid`） |
+| `GET /js/oauth.js?v=35` | **BYPASS** | `Cache-Control: public, max-age=14400` | **新（5 处 `mySid`）** |
+
+源站本来发的是 `Cache-Control: no-cache` + ETag（`web.ServeAsset`），但边缘把静态按扩展名
+缓存并改写成了 `max-age=86400`。于是：HTML 是新的（`no-store`），它引用的模块却还是旧缓存 —— 
+二进制升级了、前端没升级，表现就是「发版无效」。
+
+### 111.3 修法：路径不变，缓存键随版本变化
+
+`internal/server/web`：
+
+- `ServeAssetVersion(w, r, name, ver)` 输出资源前做一次重写（`versioned`）：
+  - JS：`from './x.js'` → `from './x.js?v=<ver>'`，`import('./x.js')` 同样处理（只认真正的
+    import/export 语句，正文里的同形字符串不动）；
+  - HTML：`<script src="/js/…">`、`<link href="/style.css">` 补 `?v=<ver>`；
+- ETag 基于**重写后**的字节计算，同一版本内仍是 304 命中；
+- 资源路径与导入关系不变，不需要构建步骤、也不需要重命名文件；
+- `internal/server` 三处入口（`/`、`/login`、`/js/*`）改为传 `s.Version`。
+
+这样每次发版所有模块 URL 都换新的缓存键，边缘必然回源，旧条目自然过期。
+
+### 111.4 验证
+
+- 单测 `internal/server/web/assets_test.go`：静态/多行/动态 import、HTML 引用、已带 `?v=` 不重复追加、
+  `ver` 为空时原样输出；
+- `gofmt -l` 干净、`go vet ./...`、`go test ./...`、`node scripts/console-smoke.mjs`、`scripts/lint.sh --no-test` 全过；
+- 部署后按 `GET /` 与 `GET /js/oauth.js?v=<ver>` 复核（见 §111.2 的判据）。
