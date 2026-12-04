@@ -3,6 +3,12 @@
 > 对象：`internal/server` —— 39 个非测试文件 / 8,008 行；39 个测试文件 / 8,474 行。
 > 结论：**不要一次性拆包**。按「叶子模块 → 中间层 → 内核门面」五个 PR 分批推进，
 > 前四个 PR 收益明确、行为零变更；最后一个（relay/admin 拆包）按需再做。
+>
+> **2026-12-04 现状（写完本文约两周后）**：PR-1–PR-4 已落地并有 CI 反向依赖门禁兜底；
+> `internal/server` 现为 36 个非测试文件 / 6,685 行、50 个测试文件 / 9,364 行
+> （控制面 2,595 行 + 数据面 2,234 行仍在包内）。PR-5（admin / relay 拆包）经复核
+> **不再推进**：再拆一次要改 9,364 行同包白盒测试（`s.Store` 138 处直接摸私有字段），
+> 收益只剩「文件更小」。回归防护改由覆盖率门禁承担（22 个包全部设下限，见条目 115）。
 
 ---
 
@@ -84,7 +90,7 @@ s.acquireAccount     5 次      s.WaitQuotaReprobe   5 次
 **实际结果**：`response_history.go` → `internal/respstate/history.go`（774 行，含本轮新增逻辑），
 `respstate` 只依赖 `internal/gateway`，不依赖 `internal/server`；单元测试 15 个进新包，
 HTTP 端到端 11 个留在 `internal/server`。`internal/server` 非测试代码 8,008 → 7,557 行。
-详见 `docs/changes.md` §71.5。
+详见 `docs/changes/entries-061-090.md` §71.5。
 
 **为什么先做**：`response_history.go` 不碰 `Server` 任何字段（0 处 `s.`），
 只依赖 `gateway.StrOf` 与自身的工具函数。它是唯一可以「整文件平移」的模块，
@@ -138,7 +144,7 @@ func ItemApproxTokens(v any) int
 **实际结果**：`internal/guard` 共 426 行（`limiter.go` 193 / `adminauth.go` 142 / `cors.go` 91）
 + 311 行测试（13 个用例）；`internal/server` 只剩 104 行胶水（`rateLimitGate` 21 /
 口令退避的 HTTP 语义 57 / `withCORS` 26）。`internal/server` 非测试代码 7,557 → 7,226 行。
-详见 `docs/changes.md` §72。
+详见 `docs/changes/entries-061-090.md` §72。
 
 **搬迁**：`ratelimit.go`(181) + `authguard.go`(160) + `cors.go`(89)。
 
@@ -180,7 +186,7 @@ func AllowedOrigin(raw string, cfg Origins) string   // 原 s.corsOrigin 的纯�
 **实际结果**：`observe` 680 行（`metrics.go` 379 / `exposition.go` 155 / `middleware.go` 146）
 + 178 行测试；server 只剩 80 行装配（`poolSnapshot` 返回 `observe.PoolSnapshot`、
 `handleMetrics` 组装 `PromExtra`）。`internal/server` 非测试 7,226 → **6,607** 行（文件 39 → 38）。
-详见 `docs/changes.md` §73。
+详见 `docs/changes/entries-061-090.md` §73。
 
 **与计划的差异**：没有做 `LaneSource` / `PoolSnapshotSource` 两个接口——
 `Middleware(m, next)` 只依赖 `*Metrics`，`handleMetrics` 用值结构 `PromExtra` 收数字，
@@ -231,7 +237,7 @@ HTTP 级用例（request id 回显、/metrics 文本、overview 字段）留在 
 proxypool 38 / warmup 76 / Service 168）+ 68 行白盒测试。`Server` 字段 36 → 23，
 `internal/server` 非测试 6,607 → **5,610** 行（文件 38 → 33）。注入面只有
 `Config{Store, ClientFor, Save}`；原计划的「能力回调」最终没做——它们本来就是
-poolsvc 自己的状态操作。详见 `docs/changes.md` §74。
+poolsvc 自己的状态操作。详见 `docs/changes/entries-061-090.md` §74。
 
 **搬迁**：`probe.go`(394) + `enroll.go`(157) + `sticky.go`(156) +
 `proxypool.go`(38) + `accounts.go`(191) + `warmup.go`(76)。

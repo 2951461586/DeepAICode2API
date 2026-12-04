@@ -1066,7 +1066,7 @@ access-control-allow-headers: accept, authorization, content-type, user-agent, x
 - 网关代码不需要改（`not_available` 分类、`machine_required` 识别都已正确）；当初唯一的功能缺口是
   `internal/proxy.Probe` 只支持 http/https（socks5 出口被当成「探测失败」而回退全局出口）——
   **2026-12-04 同日已修**：「Probe」现在做 RFC 1928 + RFC 1929 握手，socks5 出口能正常预检并启用
-  （见 `docs/changes.md` §109.2）；
+  （见 `docs/changes/entries-091-114.md` §109.2）；
   要改的是**代理池筛选口径**：住宅/移动 ISP 出口才可能过，机房 ASN 基本白买。
 
 ## 5. 已知坑【实测 2026-11-07 ~ 11-08】

@@ -59,7 +59,7 @@ func TestProbeCheckInRefusedLocksProbe(t *testing.T) {
 	}
 }
 
-// 推理热路径的按需复探失败后必须留退避：线上（docs/changes.md §61）同一个号
+// 推理热路径的按需复探失败后必须留退避：线上（docs/changes/entries-061-090.md §61）同一个号
 // 1 小时被重探 323 次，就是因为这里只写了日志、没写 ProbeAfter。
 func TestProbeAsyncFailureRecordsBackoff(t *testing.T) {
 	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {

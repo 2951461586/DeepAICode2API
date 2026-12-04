@@ -1,3 +1,6 @@
+// Package gateway 是纯协议转换层：Anthropic ⇄ Chat、Responses ⇄ Chat、用量解析。
+//
+// 零 HTTP、零 deepai 依赖：输入输出都是 struct / map，可以逐条单测。
 package gateway
 
 import "encoding/json"

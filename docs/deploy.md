@@ -1,0 +1,96 @@
+# 九、部署（Docker）
+
+> 原 `README.md` 的一节，2026-12 拆分独立成文：**章节编号沿用旧章**，既有 `§二` / `§6.4` 一类引用照旧命中。
+> 返回 [README](../README.md)
+
+---
+
+## 九、部署（Docker）
+
+**方式一：直接拉取 GHCR 预构建多架构镜像（推荐，v0.1.31 起由 `.github/workflows/image.yml` 自动构建 `linux/amd64` + `linux/arm64`）**：
+
+```bash
+sudo install -m 600 /dev/null /etc/deepaicode2api.env   # 机密（账号 / 口令 / 代理 / 机器指纹）
+DEEPAI2API_IMAGE=ghcr.io/2951461586/deepaicode2api-gw:latest \
+  docker compose up -d --no-build
+# 或固定某个 tag，工作站换镜像见 scripts/deploy-workstation.sh
+```
+
+**方式二：本机源码构建与单机回滚（`scripts/deploy.sh`）**：
+
+```bash
+docker build -t deepaicode2api .
+docker run -d --name deepaicode2api \
+  -p 10087:10087 \
+  -e DEEPAI_API_KEY=<api-key> \
+  -e DEEPAI_MACHINE_ID=<原始机器UUID> \
+  -e DEEPAI2API_ADMIN_PASSWORD=<管理密码> \
+  -v $PWD/data:/data \
+  -e DEEPAI2API_DATA_PATH=/data/deepaicode2api-data.json \
+  deepaicode2api
+
+sh scripts/deploy.sh v0.1.34                            # build → 不可变 tag → up → 健康检查
+DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜像
+```
+
+- 机密统一放 `DEEPAI2API_ENV_FILE`（默认 `/etc/deepaicode2api.env`，0600），
+  **不要**留在代码目录；`.env` 只放 `VERSION` / `DEEPAI2API_IMAGE` / `DEEPAI2API_ADDR` 这类部署参数；
+- 容器自带 `healthcheck`（镜像内 `wget /healthz`，30s 一次）与 `mem_limit: 512m`；
+  之前没有 healthcheck，进程假死时 `unless-stopped` 永远不会重启（2026-11-22 线上复盘）；
+
+> `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.56）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
+> 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，2026-11-28 实测 7 已返回 426（仅 8 通过），
+> **2026-12-04 复测又放宽成 ≤8：4 / 5 / 6 / 7 / 8 全 200，9 起 426**（见 `docs/recon.md` §3）。
+> 判断协议是否跟进要看 `/theos` 回的 `lane_version`（控制台概览的「上游车道」）。
+> `X-DeepAI-Code-Machine` 是计量模型的必需头，但只在**当日免费额度还没发下来**时硬性要求：
+> 缺头回 `403 machine_required`（body 带 `check_in`）；额度已发（`refresh_at` 有值）后缺头仍 200（2026-12-04 实测）。
+> 容器里通常读不到宿主机的 SMBIOS UUID，因此 `DEEPAI_MACHINE_ID` 在容器部署时**必填**。
+> 填桌面端所在机器的原始 UUID 即可复用同一份每日免费额度。
+>
+> **容器里的「浏览器登录」要走粘贴回调**：上游把浏览器送到
+> `http://127.0.0.1:<随机会话端口>/auth-callback?code=…&state=…`，而这个
+> `127.0.0.1` 是**宿主机自己的回环**；网关监听在容器内（而且端口是每次登录
+> 随机分配的），`-p` 也映射不到容器的 loopback。所以浏览器会停在“无法访问”
+> 的页面上 —— 这是预期行为，不是网关坏了。把**地址栏里的完整 URL**粘到控制台
+> 「浏览器登录 → 粘贴回调 URL」里（`POST /admin/api/login/callback`），由网关
+> 完成 code → Key 兑换并入池。`code` 是一次性的，同一段 URL 只能兑换一次；
+> `state` 必须与本次会话匹配（只粘 `code` 会被拒）。
+>
+> Linux 上也可以用 `--network host` 让容器共享宿主回环，本机回调就能直接工作；
+> Docker Desktop（Windows/macOS）不具备这个语义。
+
+---
+
+## 九·五、版本与发布
+
+版本号在构建时通过 `-ldflags -X main.version=...` 注入，缺省为 `dev`：
+
+```bash
+make build                       # Makefile 自动取 git describe 作为版本
+go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
+./bin/deepaicode2api -version    # 打印版本后退出
+```
+
+- **控制台**顶部显示该版本号；点它打开 releases 页。
+- **更新检查**：控制台启动时请求 `/admin/api/version`，服务端代查
+  `api.github.com/repos/<owner>/<repo>/releases/latest` 并缓存 6 小时。
+  离线、被墙或仓库不可达时只返回当前版本（`error` 字段说明原因），
+  不会影响控制台使用，也不会在界面上弹错误。
+- **开发构建**（`version=dev`）不做更新比对：否则永远提示「有新版本」。
+- **Docker 构建**默认 `VERSION=docker`（解析不出 semver，因此不比对、也不提示升级）。
+  想要控制台显示真实版本并在有新版时高亮：
+
+  ```bash
+  VERSION=$(git describe --tags) docker compose up -d --build
+  # 等价：make docker（自动带上 git describe 的版本）
+  ```
+- 发版流程：`git tag v0.1.5 && git push origin v0.1.5`，再用
+  `sh scripts/release.sh v0.1.5 --publish` 交叉编译各平台二进制并创建 GitHub Release
+  （脚本构建前会清掉 `dist/` 里上一版的 `deepaicode2api_*` 产物：`gh release upload`
+  传的是 `dist/*`，残留的旧二进制会被一起传上去）。
+- **命名规则（硬约束）**：tag 与 Release 标题**一律 `vX.X.X`（三段数字）**，
+  **不接任何描述后缀**（不要「v0.1.23 — 修复……」，不要日期、不要中文）。
+  描述写进 release notes（`dist/release-notes-<ver>.md`）与 `docs/changes.md`。
+  `release.sh` 会校验格式（不合规直接退出），并在 Release 已存在时把标题改回版本号
+  本身；控制台的更新比对只看 `tag_name`，与标题无关。
+

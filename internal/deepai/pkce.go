@@ -69,4 +69,4 @@ func ValidPKCEVerifier(verifier string) bool {
 	return true
 }
 
-// Package-level note: 常量与工具集中在此文件，client.go / login.go 只引用。
+// 文件级说明：常量与工具集中在此文件，client.go / login.go 只引用。

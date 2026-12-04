@@ -13,7 +13,7 @@ import (
 // 这一组测试锁的是「一次失败算不算账号坏了」的判据。
 //
 // 回归背景：旧实现把每次失败都写成 status=error 且永不清除，上游概率性的
-// EOF / 429 会让徽章长期停在 1/16（docs/changes.md §45）。
+// EOF / 429 会让徽章长期停在 1/16（docs/changes/entries-031-060.md §45）。
 
 func httpErr(status int, body string) error {
 	return &HTTPError{Op: "上游", Status: status, Body: []byte(body)}

@@ -191,7 +191,7 @@ func TestProbeBatchSkipsInFlightAccount(t *testing.T) {
 
 // TestProbeBatchAutoFailureOnlyBacksOff 验证「自动复探失败只推进退避」。
 //
-// 这是线上踩过的坑（docs/changes.md §61：同一账号 323 次/小时 /theos 风暴）：
+// 这是线上踩过的坑（docs/changes/entries-061-090.md §61：同一账号 323 次/小时 /theos 风暴）：
 // 失败若既不改状态也不记退避，NeedsRefresh 会永远为 true，热路径每个请求都再探一次。
 func TestProbeBatchAutoFailureOnlyBacksOff(t *testing.T) {
 	upstreamStub(t, theosFail)

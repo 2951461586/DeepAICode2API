@@ -1,3 +1,7 @@
+// Package deepai 是上游 DeepAI Code 的客户端：推理、模型目录、配额、签到与浏览器登录。
+//
+// 它只关心 wire protocol（路径 / 请求头 / Proof / 错误语义）与凭据本身，
+// 不知道号池、选号与持久化的存在——那些在 pool / poolsvc / store。
 package deepai
 
 import (

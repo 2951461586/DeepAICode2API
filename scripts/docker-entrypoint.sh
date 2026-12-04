@@ -3,7 +3,7 @@
 #
 # 为什么需要 tailnet：号池的住宅出口放在另一台机器的 mihomo 上，那些端口只在
 # tailnet 内可达（公网入站被云厂商挡住，CF 隧道又不允许 CONNECT，见
-# docs/changes.md §112/§113）。
+# docs/changes/entries-091-114.md §112/§113）。
 #
 # ⚠ 已知限制：Linux 的 tailscaled 只允许 root（或事先设好的 operator）执行
 # `tailscale up`。Altare 的 docker app 把容器固定跑在 uid 10001，所以本机

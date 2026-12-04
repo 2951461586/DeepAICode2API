@@ -216,7 +216,7 @@ func TestProbeCooldownBackoff(t *testing.T) {
 // RecordProbeFailure 只推进探测退避：线上热路径的按需复探失败时，
 // 不能把号标坏（Status/Failures 原样），但必须让 ProbeAfter 前进，
 // 否则 quotaNeedsRefresh 永远 true，每个选中该号的请求都会再探一次
-// （docs/changes.md §61：同一账号 323 次/小时）。
+// （docs/changes/entries-061-090.md §61：同一账号 323 次/小时）。
 func TestRecordProbeFailureBacksOffOnlyProbe(t *testing.T) {
 	st := newTestStore(t)
 	p := newService(t, st, nil)

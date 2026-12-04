@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"deepaicode2api/internal/deepai"
 	"deepaicode2api/internal/httpx"
 	"deepaicode2api/internal/registry"
 	"deepaicode2api/internal/store"
@@ -319,16 +320,8 @@ func safeKeyList(keys []*store.APIKey) []map[string]any {
 	return out
 }
 
-// mask 对敏感串做脱敏，仅保留首尾片段。
-func mask(s string) string {
-	if len(s) <= 10 {
-		if s == "" {
-			return ""
-		}
-		return s[:1] + "***"
-	}
-	return s[:6] + "..." + s[len(s)-4:]
-}
+// mask 对敏感串做脱敏；实现只有一份，留在 deepai.MaskSecret。
+func mask(s string) string { return deepai.MaskSecret(s) }
 
 // shortMachine 只展示机器指纹前 12 位。
 func shortMachine(id string) string {

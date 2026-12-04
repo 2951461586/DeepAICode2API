@@ -18,7 +18,7 @@
 > 对照 `qwen-3.8-flash` 3/3 被判成 **GPT 家族**（gpt-6-astra，p=0.598），`glm-5.3-flash` /
 > `deepseek-v4.1-flash` 各只有 2/3 有效（首字节超时 / 空输出）。注意检测器参考库已换成
 > 76 模型的 `shared-detector-v2`（`reference_sha256 89f2a3ea…`），**与本文 11-10 的绝对值不可直接比较**。
-> 详见 `docs/changes.md` §87.8。
+> 详见 `docs/changes/entries-061-090.md` §87.8。
 >
 > **2026-11-25 第二轮（网关 v0.1.27，同日 09:57 / 10:14 UTC 两轮）：** 换了 4 模型同口径重测（
 > `claude-haiku-5-5` + 三个对照），结论：**无法用指纹判断渠道可信度，也不能用
@@ -28,7 +28,7 @@
 > openpangu-2.0-pro（p=0.920）** —— 同一形状、同一参考库、一次一个答案；
 > `claude-haiku-5-5` 两次都只有 1/3、2/3 有效样本（首字节超时），**待低负载复测**。
 > 协议面对照（网关 vs `cmd/probe` 直连上游）逐字段一致，`fallback_total=0`。
-> 详见 `docs/changes.md` §89（含 §89.3 的证伪链条）。
+> 详见 `docs/changes/entries-061-090.md` §89（含 §89.3 的证伪链条）。
 >
 > **结论的性质**：检测器给出的是「参考库内的封闭集合排序」，
 > 每次结果都带 `evidence.insufficient=true`。**它是参考，不是身份证明**。
@@ -201,7 +201,7 @@ npx -y lmfpd@latest -b https://deepai-gw.liziai.cloud/v1 -k "$TMP_KEY" \
 2. **`glm-5.3-flash` 是唯一「稳定不符」**：两轮同分同结论（grok 家族），可以当「目录名不代表
    真实路由」的案例；其余不符项都缺可重复性。
 3. **不能用指纹不符反推客户端逆向不全**：本轮的请求形状、车道、签到、响应字段都与桌面端
-   逐项对齐（`gateway_fallback_total=0`），而判读结果逐模型发散；证伪链条见 `docs/changes.md` §89.3。
+   逐项对齐（`gateway_fallback_total=0`），而判读结果逐模型发散；证伪链条见 `docs/changes/entries-061-090.md` §89.3。
 4. **样本不足的主因是上游首字节抖动**，不是网关 bug：丢样本的请求在网关日志里是 `499`
    （lmfpd 180 s 超时取消），或在并行压测期间被 `409 session_busy` 挤掉。复测请挑低负载时段，
    必要时把 `--timeout` 提到 300。

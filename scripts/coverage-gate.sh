@@ -13,18 +13,33 @@
 set -euo pipefail
 
 # 包 → 最低覆盖率（整数百分比）
+#
+# 2026-12 补全：此前只盖了 12 个包，其余 10 个（含 model / observe / sse 这类
+# 协议与指标相关包）没有下限——重构时静默掉覆盖率，go test ./... 依旧全绿。
+# 现在 internal/... 下每个有测试的包都有阈值，末段还有「漏设」断言。
 declare -A MIN=(
+  [deepaicode2api/internal/accountview]=70
+  [deepaicode2api/internal/configenv]=90
+  [deepaicode2api/internal/credimport]=85
   [deepaicode2api/internal/deepai]=75
+  [deepaicode2api/internal/envfile]=65
   [deepaicode2api/internal/gateway]=80
   [deepaicode2api/internal/guard]=75
   [deepaicode2api/internal/httpx]=75
+  [deepaicode2api/internal/jsonx]=90
   [deepaicode2api/internal/logx]=80
+  [deepaicode2api/internal/machine]=62
+  [deepaicode2api/internal/model]=80
+  [deepaicode2api/internal/observe]=68
   [deepaicode2api/internal/pool]=80
   [deepaicode2api/internal/poolsvc]=70
   [deepaicode2api/internal/proxy]=70
   [deepaicode2api/internal/registry]=80
   [deepaicode2api/internal/respstate]=70
   [deepaicode2api/internal/server]=68
+  # 控制台静态资源包：只有 embed + ETag 分支，覆盖率天然低，只要不为 0
+  [deepaicode2api/internal/server/web]=15
+  [deepaicode2api/internal/sse]=72
   [deepaicode2api/internal/store]=70
 )
 
@@ -59,5 +74,14 @@ while IFS= read -r pkg; do
     echo "覆盖率门禁通过：$pkg = ${pct}%（阈值 ${want}%）"
   fi
 done < <(printf '%s\n' "${!MIN[@]}" | sort)
+
+# 漏设断言：任何「跑出了覆盖率」的 internal 包都必须有下限，新增包不许静默裸奔。
+while IFS= read -r pkg; do
+  [ -n "$pkg" ] || continue
+  if [ -z "${MIN[$pkg]:-}" ]; then
+    echo "::error::覆盖率门禁：$pkg 没有设下限（请在 scripts/coverage-gate.sh 的 MIN 里补一行）"
+    fail=1
+  fi
+done < <(printf '%s\n' "$out" | awk '$1=="ok" && $2 ~ /^deepaicode2api\/internal\// { print $2 }' | sort)
 
 exit "$fail"

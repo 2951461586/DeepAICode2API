@@ -94,6 +94,6 @@ func TestConsoleFaviconMatchesDocsAsset(t *testing.T) {
 	got := web.MustRead("favicon.ico")
 	if !bytes.Equal(got, want) {
 		t.Fatalf("web/favicon.ico 与 docs/assets/logo.ico 不一致（%d vs %d 字节）："+
-			"换图标后要同时更新两份，见 docs/changes.md §58", len(got), len(want))
+			"换图标后要同时更新两份，见 docs/changes/entries-031-060.md §58", len(got), len(want))
 	}
 }

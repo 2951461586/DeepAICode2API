@@ -30,7 +30,7 @@ func (p *Service) MarkResult(id string, ok bool, note string) {
 //
 // 瞬时失败（EOF / 429 / 5xx / 容量拒绝 / 签到限流）只累加 Failures 与
 // last_err，**不动 status**：一次抖动不该让账号在控制台上长期显示不健康
-// （docs/changes.md §45）。
+// （docs/changes/entries-031-060.md §45）。
 func (p *Service) MarkFailure(id string, err error) {
 	if err == nil {
 		return
@@ -156,7 +156,7 @@ func (p *Service) SetAllowance(id string, al *model.Allowance, err error) {
 // 抖动不该让调度器判号坏了，也不该覆盖控制台上更具体的原因。
 //
 // 但退避**必须**留下：不记 ProbeAfter 时 NeedsRefresh 永远为 true，
-// 每个选中该账号的请求都会再探一次（线上实测 323 次/小时，docs/changes.md §61）。
+// 每个选中该账号的请求都会再探一次（线上实测 323 次/小时，docs/changes/entries-061-090.md §61）。
 func (p *Service) RecordProbeFailure(id string) {
 	p.store.UpdateAccount(id, func(a *model.Account) { bumpProbeBackoff(a) })
 }

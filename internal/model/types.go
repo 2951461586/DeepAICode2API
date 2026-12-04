@@ -19,7 +19,7 @@ const (
 
 	// AppVersion 是上游据以识别客户端版本的应用版本号（心跳 v= 与 Proof 签到证明 v 字段）。
 	// 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 与 0.3.52 的 wire protocol 逐项复核零变更
-	//（见 docs/changes.md §88 / §99 / §102 / §105 / §107）。
+	//（见 docs/changes/entries-061-090.md §88 / §99 / §102 / §105 / §107）。
 	AppVersion = "0.3.56"
 
 	// DesktopUserAgent 是桌面端访问赞助位渲染代理（/gravity-display-proxy）时
@@ -312,7 +312,7 @@ type Account struct {
 	//
 	// 存在的理由：status=error 是**上一次请求**的结果，不是账号的永久属性。
 	// 没有时间戳时，一次概率性 EOF / 429 会让账号永远显示“不健康”，
-	// 徽章长期停在 1/16 而实际号池在正常干活（见 docs/changes.md §45）。
+	// 徽章长期停在 1/16 而实际号池在正常干活（见 docs/changes/entries-031-060.md §45）。
 	// 有了它，「错误是否够新」才能当作健康度判据。
 	LastErrAt int64 `json:"last_err_at,omitempty"`
 

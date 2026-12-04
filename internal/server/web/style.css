@@ -88,6 +88,8 @@
   body.side-collapsed{--sidebar:var(--sidebar-min)}
   body.side-collapsed .sidebar{padding:14px 8px}
   body.side-collapsed .brand{justify-content:center;padding:4px 0 10px;gap:6px}
+  /* 收起后品牌整体让位：Logo 与文字一起隐藏，顶部只剩折叠按钮 */
+  body.side-collapsed .brand-mark,
   body.side-collapsed .brand-text,
   body.side-collapsed .nav-text,
   body.side-collapsed .side-foot .badge > span,
@@ -112,7 +114,8 @@
   }
   :root[data-theme="light"] .topbar{background:rgba(253,253,253,.86)}
   .topbar .sp{flex:1}
-  .content{padding:22px 20px 48px;max-width:1360px;width:100%}
+  /* 主区在剩余宽度内居中（左右等边距），顶栏仍通栏 */
+  .content{padding:22px 20px 48px;max-width:1360px;width:100%;margin:0 auto}
 
   /* ---------- 页头 ---------- */
   .page-head{display:flex;align-items:center;justify-content:space-between;gap:14px;
@@ -307,6 +310,7 @@
     /* 手机上侧边栏是抽屉：不参与「收起成图标」那套（宽度已固定用 --sidebar-full） */
     body.side-collapsed .brand-text,body.side-collapsed .nav-text,
     body.side-collapsed .side-meta,body.side-collapsed .side-foot .badge>span{display:initial}
+    body.side-collapsed .brand-mark{display:grid}
     body.side-collapsed .side-foot .badge{width:auto;height:auto;padding:5px 8px;border-radius:var(--r-sm);justify-content:flex-start}
     body.side-collapsed .side-toggle{display:none}
     body.side-collapsed nav.nav button{justify-content:flex-start;gap:9px;padding:0 9px}

@@ -7,7 +7,7 @@ import (
 	"deepaicode2api/internal/model"
 )
 
-// 这一组锁的是「失败怎么记账」与「错误标记怎么自愈」（docs/changes.md §45）。
+// 这一组锁的是「失败怎么记账」与「错误标记怎么自愈」（docs/changes/entries-031-060.md §45）。
 //
 // 旧实现：任何失败都写 status=error，且只有成功请求 / 成功 /theos 才会清；
 // 于是上游概率性 EOF / 429 会让账号在控制台上长期显示不健康，而调度器其实

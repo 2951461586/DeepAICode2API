@@ -12,7 +12,7 @@ import (
 
 // 账号健康度的判定就在这里。
 //
-// 背景（docs/changes.md §45）：`status` 是**上一次请求的结果**，不是账号的
+// 背景（docs/changes/entries-031-060.md §45）：`status` 是**上一次请求的结果**，不是账号的
 // 永久属性。上游的 EOF / 429「Too many requests today」是按次出现的，只要
 // 把每次失败都写成 status=error 且永不清除，徽章就会长期停在 1/16，
 // 而号池其实一直在正常出活。所以：
