@@ -6,6 +6,41 @@
 
 > 抓包时间：应用版本 **0.3.20**（车道 4，2026-11-07 发布）。
 >
+> **2026-12-04 复核到 0.3.56（`releaseDate` 2026-12-02T05:44:20Z）：客户端发出的请求逐字符不变；上游侧新增「买 Theos」入口与 `/theos` 的 `packages` 字段。**
+> 官方 `latest.yml`：x64 `sha512` = `+I7c5N0w…`（593,541,720 B）、arm64 `sha512` = `rEfRfo+7…`（571,929,240 B），
+> 下载包 sha512 与 `latest.yml` 逐字节一致；Authenticode `Valid`（`CN="Deep AI, Inc"`）。`app.asar` 的 `package.json` 为 0.3.56
+> （`t3codeCommitHash: 760068dcb423`）。本机 0.3.55 → **0.3.56** 静默安装 189 s，装完 `app.asar` / `server.asar` /
+> `t3-resource-monitor.exe` 与安装包内 `app-64.7z` 解出的文件 **sha256 逐字节一致**。
+>
+> | 复核项 | 0.3.55 | 0.3.56 |
+> | --- | --- | --- |
+> | `app.asar` | 46,775,553 B / 2,487 条目 | **36,137,633 B / 2,386 条目**（移除随包 `playwright-core` 102 个条目） |
+> | `server.asar` | 297,660,135 B / 29,062 条目 | **270,813,420 B / 26,712 条目** |
+> | `binCli` | `binCli-C-jqyu56.mjs` 15,041,020 B / 1,774 模块 | **`binCli-Dsgaa8Vz.mjs` 12,162,751 B / 1,385 模块**（拆出 `ThreadFind` / `composerContextReferences` / `Schema` / `Stream` 等 chunk） |
+> | `/deepai_code/*` 与 `X-DeepAI-Code-*` 字面量 | 19 条 | **逐条相同**（6 个头 + 13 个路径） |
+> | `DEEPAI_LANE_HEADERS` / 心跳 / Proof 输入 / 机器指纹 | 车道 8、6 个头 | **逐字节相同**（`machineId.ts` 只被合并进 api 段，逻辑未改；`laneProof.ts` / `HarnessRouter.ts` / `signInExchange.ts` 未变） |
+> | 原生 helper `t3-resource-monitor.exe` | sha256 `2f554b24…` | **`2c30b735…`**（`--attest` 一问一答形态未变） |
+> | 请求体构造器（内置 pi-ai 副本 `openai-completions.js`） | 64,544 B | **64,433 B**（reasoning_details 回放重构；字段集合未变，`previous_response_id` / `item_reference` 仍 0 / 0） |
+>
+> **本轮唯一的新上游面是「买 Theos」**（`src/deepai/DeepAIAccount.ts`）：
+> `POST /deepai_code/theos/checkout?package=<cents>`（body `{}`）→ `{theos_checkout_link}`；
+> 包目随 `/theos` 的 `allowance.packages[] = {cents, theos, bonus}` 下发，且只对**桌面端自己的会话**可见
+> （`withoutTheosPacks` 把非 `desktop-bootstrap` 会话的 `packages` 抹掉）。实测：`GET` 该路径回 **405**、
+> `POST` 假 Key 回 **401** —— 路由已在线上，但 GET 不是合法方法。
+>
+> 协议相关的客户端侧行为变化（**都不改变该客户端发出的字节**）：① 登录兑换响应若带 `account_id`（十进制数字串）/
+> `legacy_account_ids`（64 位 hex 数组，且必须含 `sha256(api_key)`）就校验并落盘，属于**上游新增字段**，网关忽略即可；
+> ② 模型调用对 401 + `text/plain` 的响应合成 `{error:{message,code:"not_available"}}`（VPN/地区拦截的可读化）；
+> ③ 模型调用遇到从未连上（`ECONNREFUSED` / `ENOTFOUND` / `EAI_AGAIN` / `EHOSTUNREACH` / `ENETUNREACH`）会 1/2/4 s 重试 3 次，
+> 新增 `connect_timeout` 分类；④ DeepAI 域名改走 `packages/shared/src/deepAIFetch.ts` 的 undici + 严格 TLS
+> （`NODE_TLS_REJECT_UNAUTHORIZED=0` 不再生效，`NODE_USE_ENV_PROXY=0` 可关环境代理）；
+> ⑤ 本地测试用的 `T3CODE_DEEPAI_LOCAL_TEST` / `T3CODE_DEEPAI_DEV_API_ORIGIN` 已删除（只剩 `T3CODE_DEEPAI_API2`）。
+>
+> 模型目录（2026-12-04 `/models` 实测，仍 28 条但 **10 免费 / 18 付费**）：新增付费 `glm-5.4`（4 Theos / 320k / 128k），
+> 下线免费 `mimo-2.6-flash`，`ergo-1.0` 由免费改为付费 2 Theos；`default` 仍 `glm-5.3-flash`。
+> 同轮补齐上一轮漏跟的改名改价：`gpt-6.1-sol`/`gpt-6.1-terra`/`gpt-6-astra` → `gpt-6.2-sol`/`gpt-6.2-astra`（astra 50 → 40），
+> `gemini-4-argon` / `solar-mini-4` 已下线，`gemini-4-neon`（12）在列。
+>
 > **2026-11-25 复核到 0.3.52（2026-11-25T00:50Z 发布）：车道 7 → 8 + 新增源码级自证头 `X-DeepAI-Code-Proof`；其余协议面零变更。**
 > 官方 `latest.yml` 从 0.3.50 跳到 **0.3.52**；x64 `sha512` = `j5LBDdKU…`（586,881,344 B）、arm64 `sha512` = `cx/6sQF2A…`
 > （565,693,024 B），下载包 sha512 与 `latest.yml` 逐字节一致。`app.asar` 的 `package.json` 为 0.3.52
@@ -592,10 +627,10 @@ issue #5 的「每轮发完整历史」契约仍成立。
 | 头 | 值 | 作用 |
 | --- | --- | --- |
 | `Api-Key` | 账号 API Key | **鉴权走这个头，不是 `Authorization`** |
-| `X-DeepAI-Code-Theos` | `8` | 计费车道版本（0.3.41–0.3.50 为 `7`，**0.3.52 抬到 `8`**）；门槛是服务端行为，2026-11-19 起 ≤7 全通过、8+ 426，**2026-11-25 变成窗口：7 / 8 通过、6 与 9 被拒**，2026-11-28 / 11-30 复测 **仅 8 通过**，2026-12-02 再测一致（`8` → 401 通过车道闸、无车道头 → 426），见下方「车道版本门槛」 |
+| `X-DeepAI-Code-Theos` | `8` | 计费车道版本（0.3.41–0.3.50 为 `7`，**0.3.52 抬到 `8`**）；门槛是服务端行为，2026-11-19 起 ≤7 全通过、8+ 426，**2026-11-25 变成窗口：7 / 8 通过、6 与 9 被拒**，2026-11-28 / 11-30 复测 **仅 8 通过**，2026-12-02 再测一致（`8` → 401 通过车道闸、无车道头 → 426），**2026-12-04 住宅出口复测又放宽成 ≤8：4 / 5 / 6 / 7 / 8 全 200、9 起 426**，见下方「车道版本门槛」 |
 | `X-DeepAI-Code-Proof` | 24–64 位 hex（`resource-monitor --attest` 产出） | **0.3.52 新增**：`/theos` 送签到证明（`{n:nonce,a:sha256(apiKey),m:machine,i:instance,v:version}`），模型调用送请求标签（`{n:上次签到 nonce,b:sha256(body)}`）；helper 不可用时省略。网关 2026-11-27 起按 `DEEPAI_PROOF=off|random|helper` 三档可选实现（默认 off）；2026-11-25 实测上游不校验 |
 | `X-DeepAI-Code-Instance` | 16 字节随机数的 hex（每进程一次） | 进程实例标识，随所有 JSON 请求发出 |
-| `X-DeepAI-Code-Machine` | `sha256(小写原始机器 UUID)` | 按天发放免费额度；计量模型缺失时 `machine_required` |
+| `X-DeepAI-Code-Machine` | `sha256(小写原始机器 UUID)` | 按天发免费额度；**当日额度尚未下发**时缺头 → `403 machine_required`（body 带 `check_in`），额度已发后缺头仍 200【2026-12-04】 |
 | `X-Session-Affinity` | 任意会话 id | 会话粘性（body 的 `prompt_cache_key` 同效） |
 | `X-DeepAI-Code-Check-In` | 上一次 `/theos` 下发的 32 位 hex nonce | **仅 `/theos`**：签到回传 |
 | `X-DeepAI-Code-Beacon` | `v=<版本>;up=<秒>;pi=<0\|1>`（焦点已知时才有 `;focus=<0\|1>`） | **仅 `/theos`**：客户端心跳 |
@@ -907,7 +942,7 @@ exchange body 带 `code_verifier`（两者都是 43 字符 base64url，verifier 
 本项目默认跟随桌面端发 PKCE（`internal/deepai/pkce.go` + `SignInURL`/`ExchangeCode`），
 `DEEPAI2API_LOGIN_PKCE=0` 可退回旧形态。
 
-## 4.3 `not_available`（VPN 判定）：闸门顺序、端点范围与响应载体【实测 2026-12-02】
+## 4.3 `not_available`（VPN 判定）：闸门顺序、出口相关性【实测 2026-12-02，2026-12-04 修正】
 
 同一个账号（`lizi451203@gmail.com`）、同一条出口（VPN，出口 IP `104.194.8.36`，
 DNS 解析落在 fake-IP 段 `198.18.2.108`）、同一组车道头，逐项只改一个变量：
@@ -917,12 +952,12 @@ DNS 解析落在 fake-IP 段 `198.18.2.108`）、同一组车道头，逐项只�
 | 无 | 假 | 426 | `lane_version_unsupported` | **车道闸在鉴权之前** |
 | 无 | 真 | 426 | `lane_version_unsupported` | 同上 |
 | `8` | 假 | 401 | `auth_required` | **鉴权闸在 VPN 判定之前** |
-| `8` | 真 | 401 | `not_available` | 判定挂在账号上 |
+| `8` | 真 | 401 | `not_available` | 判定看**出口 IP**（见 4.3.5；本表是机房出口的读数） |
 
 因此「加头能不能绕」这个问题没有讨论空间：VPN 判定发生在**第二关**，车道、机器指纹、
-签到、Proof 全都在它之后才轮到。
+签到、Proof 全都在它之后才轮到；但它判的不是账号，是这条出口——换住宅出口就通（4.3.5）。
 
-### 4.3.1 判定按「端点类」，模型目录放行
+### 4.3.1 判定按「端点类」，模型目录放行【2026-12-02，机房出口】
 
 | 端点 | 结果（同一 Key、同一出口） |
 | --- | --- |
@@ -958,7 +993,7 @@ Server: nginx + Phusion Passenger(R)
 
 没有 `Retry-After`、没有 `Set-Cookie`、没有 `X-RateLimit-*`、没有任何 `X-DeepAI-*` 回显，
 也没有 geo / 出口相关 hint。**唯一的信息载体是 body 里的 `error.code`** ——
-要区分「账号被 VPN 标记」与「出口没配好」，只能认这个码；也无法靠响应头做退避。
+要区分「这条出口被判 VPN」与「出口没配好 / 被边缘拦」，只能认这个码；也无法靠响应头做退避。
 
 ### 4.3.3 网页端签名面（仅留档，网关不跟进）
 
@@ -977,9 +1012,62 @@ access-control-allow-headers: accept, authorization, content-type, user-agent, x
 
 ### 4.3.4 口径
 
-`docs/changes.md` §105.5 的结论不变：判定是账号级、与出口无关、客户端无开关。
-本节补的是另外两件事 —— **哪些端点被锁**（目录放行、`/theos` 与推理拦截）、
-**拒绝用什么载体表达**（只有 body 的 `code`，响应头零信号）。
+本节 4.3.1–4.3.3 是 **2026-12-02 在机房/VPN 出口**上的读数，仍然有效（端点类放行、响应头零信号）；
+但「判定挂在账号上、换代理无效」已被 4.3.5 的住宅出口实测推翻：**判的是出口 IP，号没坏**。
+4.3.5 同时给出真号 `/theos` 200 的完整形状（`packages` 七档、`lane_version: 8`、`check_in`），
+以及车道窗口的新读数（≤8 全通）。
+
+### 4.3.5 判定是出口 IP 级，不是账号级【2026-12-04 实测，修正 §105.5 / §106】
+
+用 URnetwork（bringyour）的住宅代理池做变量实验：`POST /network/auth-client` 拿
+`proxy_config_result`，把 `https://<auth_token>.<proxy_host>:<https_proxy_port>` 当 HTTPS 代理打
+`api.deepai.org`。**同一 Key、同一台机、同一组头**（车道 8 + `X-DeepAI-Code-Machine` +
+`X-DeepAI-Code-Instance` + Beacon），只换出口：
+
+| 出口（ASN / 城市） | `/theos` |
+| --- | --- |
+| **RCN 78.105.172.111（Ashburn）** | **200** |
+| RCN 78.105.172.198 / 78.105.172.182 | 401 `not_available` |
+| Comcast 67.173.122.141（Waukegan） | 401 `not_available` |
+| GoCodeIT 23.246.184.30 / .33（New York） | 401 `not_available` |
+| Vultr 140.82.53.131 / 199.247.15.59（FR） | 401 `not_available` |
+| Peeryx 66.6.59.250 / .251（FR） | 401 `not_available` |
+| 3xK 45.3.43.235 / 104.207.54.206 / 216.26.253.189 | 401 `not_available`；其中两条先被边缘 `nginx` 回 **403 `403 Forbidden` 的 HTML**，没到应用层 |
+
+16 条出口过 1 条，且**同 ASN 的两条结果相反**（.111 过、.198/.182 不过）——判定是
+**逐条出口的 IP 信誉**，不是 ASN 级、更不是账号级。
+
+成功读数（RCN .111，同一 Key）：
+
+- `GET /deepai_code/theos` **200**：
+  `{"enabled":true,"balance":"246.00000","purchased":"0.00000","packages":[{"cents":99,"theos":50,"bonus":0},{"cents":499,"theos":340,"bonus":34},{"cents":999,"theos":700,"bonus":38},{"cents":1999,"theos":1450,"bonus":43},{"cents":4999,"theos":3750,"bonus":48},{"cents":9999,"theos":7800,"bonus":54},{"cents":19999,"theos":16000,"bonus":58}],"granted":"246.00000","refresh_at":"2026-12-05T01:35:13+00:00","lane_version":8,"check_in":{"nonce":"<32 hex>","seconds":600}}`
+  —— 0.3.56 客户端解码的 `packages` 七档与实测逐条吻合（`bonus` 是档位加成值，不是百分比）；
+- 回传 `X-DeepAI-Code-Check-In: <上一轮 nonce>` → 200 且**下发新 nonce**（旋转，`seconds 600`）；
+- `GET /deepai_code/models` 200 / 28 条；`POST /deepai_code/chat/completions`（`glm-5.3-flash`、
+  `stream: true`）**200**，`model: zai/glm-5.3-flash`、`delta.content = "pong"`、
+  `usage.prompt_tokens 250 / completion_tokens 28`；
+- 车道：**4 / 5 / 6 / 7 / 8 全 200，9 / 10 426**（响应里的 `lane_version` 一律 8）——
+  11-28 的「7 已返 426、仅 8 通过」已过期；
+- 假 Key + 住宅出口 → 401 `auth_required`，确认 IP 闸仍排在鉴权之后；
+- **出口是「每条隧道粘一个 IP」，且供应商会重分配**：同一个 `http.Transport` 连续 3 次请求出口恒为
+  `78.105.172.96`，`/theos` 三次都 401；而同一代理 URL 在几十分钟前给的是 `78.105.172.111` /
+  `78.105.172.170`（200）。等落到 `.96` 之后 **curl 与 Go 的结果一致**（都 401）——
+  「curl 行、网关不行」只是隧道落点不同，不是客户端差异；
+- `X-DeepAI-Code-Machine`：**首轮**（当日免费额度还没发下来）缺头 → **403 `machine_required`**，
+  body 照样带 `check_in`；额度已发（`refresh_at` 有值）之后缺头仍 200。值本身不绑定账号：
+  任意 64 位 hex 与「本机 SMBIOS UUID 的 sha256」结果相同（都 200）；换一个新的随机 machine id
+  也不会再发一份当日额度（`granted` 仍是 246）。
+
+口径修正：
+
+- §105.5 / §106 的「账号被上游打了 VPN 标记，换 Key / 换代理 / 加头都无效」**只对机房出口成立**；
+  同一账号在住宅出口上额度、签到、推理全部正常 → **号没坏，换出口有用**；
+- 「免费模型也被拦」同样是机房出口现象，不是免费模型本身被禁；
+- 网关代码不需要改（`not_available` 分类、`machine_required` 识别都已正确）；当初唯一的功能缺口是
+  `internal/proxy.Probe` 只支持 http/https（socks5 出口被当成「探测失败」而回退全局出口）——
+  **2026-12-04 同日已修**：「Probe」现在做 RFC 1928 + RFC 1929 握手，socks5 出口能正常预检并启用
+  （见 `docs/changes.md` §109.2）；
+  要改的是**代理池筛选口径**：住宅/移动 ISP 出口才可能过，机房 ASN 基本白买。
 
 ## 5. 已知坑【实测 2026-11-07 ~ 11-08】
 

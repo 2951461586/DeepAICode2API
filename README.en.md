@@ -45,16 +45,18 @@ dependencies.
 
 ## 1. Reverse-engineering findings
 
-DeepAI Code is an **Electron + local t3code server** architecture (app version **0.3.55**,
+DeepAI Code is an **Electron + local t3code server** architecture (app version **0.3.56**,
 lane 8). Comparing the wire protocol item by item across
-0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 → 0.3.55:
+0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 → 0.3.55 → 0.3.56:
 **0.3.41 bumped the lane (6 → 7); 0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 changed nothing on the
 protocol surface (lane stays 7); the 0.3.50 agent-runtime migration (pi → dsh) touched none of the
 request headers / fingerprints / check-in / inference endpoints / request-body fields; 0.3.52
 bumped the lane again (7 → 8) and added one self-identification header, `X-DeepAI-Code-Proof`; and
-both 0.3.53 / 0.3.54 / 0.3.55 are client-reliability / UI rounds with zero wire-protocol changes (lane stays 8,
+both 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 are client-reliability / UI rounds with zero wire-protocol changes (lane stays 8,
 all 6 headers, proof inputs and persistent JSONL helper, beacon, PKCE, machine fingerprint and request
-body are byte-identical)**.
+body are byte-identical)**. 0.3.56 only added an upstream-side Theos purchase entry
+(`POST /theos/checkout`), the `packages` field in `/theos`, and the optional `account_id` /
+`legacy_account_ids` fields in the sign-in exchange response; the gateway does not implement them.
 The DeepAI Connect features added in 0.3.45 (`/connect/*`, `/sponsored/authorize`, PKCE sign-in),
 the 0.3.47 sign-in guidance / recovery hints / startup & storage error copy, the 0.3.48 startup
 pairing-token fix plus directory-permission recovery copy, the 0.3.50 hosted DeepSeek / OpenCode
@@ -89,7 +91,7 @@ hands them to Pi (the coding agent).
 | Session stickiness | `X-Session-Affinity` (the body's `prompt_cache_key` is also used upstream); the gateway additionally binds it to a specific account so one conversation's prefix cache stays on the same account (see §10) |
 | Capacity rejection | `409 {"error":{"code":"session_busy"}}` + `Retry-After` |
 | Account policy | `403 social_login_required`: a temporary 0.3.19 restriction, lifted as of the 2026-11-09 recheck; the gateway still treats it as a terminal `blocked` state (see `docs/recon.md` §4.1) |
-| Browser sign-in | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256` (`SignInURL` pins `api.deepai.org`) → local `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/` (with `code_verifier`, automatic 404 fallback to `/exchange/`, and 409/5xx retry backoff). PKCE matches desktop 0.3.45–0.3.55; `DEEPAI2API_LOGIN_PKCE=0` reverts to the old shape |
+| Browser sign-in | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256` (`SignInURL` pins `api.deepai.org`) → local `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/` (with `code_verifier`, automatic 404 fallback to `/exchange/`, and 409/5xx retry backoff). PKCE matches desktop 0.3.45–0.3.56; `DEEPAI2API_LOGIN_PKCE=0` reverts to the old shape |
 
 ### 1.2 Upstream is already OpenAI-compatible
 
@@ -129,54 +131,53 @@ This gateway mirrors the same logic. Containers / environments without SMBIOS ca
 
 The catalog is **entirely upstream-driven**: the gateway only caches and aliases it, so upstream
 additions and removals need no code change. The table below is the **live catalog** exported
-from `/v1/models` on 2026-11-18 (28 models: 12 free / 16 paid).
-**2026-11-24 recheck: vs. the 11-18 snapshot only one free model was added, `claude-haiku-5-5`**
-(95,000 / 64,000 / 0); **the 2026-11-25 recheck (lane 8) found all 28 field-for-field identical, and
-lanes 7 / 8 return the same catalog**; the other 27 are field-for-field identical (IDs / names / context /
-max output / prices / `default: glm-5.3-flash`), with no removals or price changes.
+from `/v1/models` on 2026-12-04 (28 models: 10 free / 18 paid).
+**2026-12-04 recheck (client 0.3.56): one paid model added (`glm-5.4`, 4 Theos), one free model delisted
+(`mimo-2.6-flash`), and `ergo-1.0` moved from free to paid (2 Theos)**; the other 25 are field-for-field
+unchanged, `default` is still `glm-5.3-flash`. The same round caught up with the renames / repricing the
+previous table had missed: `gpt-6.1-sol` / `gpt-6.1-terra` / `gpt-6-astra` → `gpt-6.2-sol` /
+`gpt-6.2-astra` (astra 50 → 40 Theos), `gemini-4-argon` / `solar-mini-4` delisted, `gemini-4-neon`
+added (12 Theos).
 `Theos/request` comes from upstream `theosPerRequest` (a string); `0` means free. The console's
 "Model catalog" page reads the same data.
-(The 2026-11-20 recheck was zero-diff vs. the 11-18 snapshot. Compared with the 2026-11-14 snapshot,
-the **model set, names, and prices were unchanged**; only
-`glyph-cluster`'s `contextWindow` moved from 320,000 to 256,000. The older `crouton-alpha` is
-offline; `FetchModels` passes through whatever upstream returns without hardcoded model filtering. The
-2026-11-14 round added 6 vs. 11-13 with no removals: `muse-ember` (free), `kimi-k3.1-pro`,
-`gpt-6.1-terra`, `gemini-4-hydrogen`, `gemini-4-carbon`, `claude-sonnet-5-5`.)
+(The 2026-11-20 and 2026-11-25 rechecks were both zero-diff vs. their own snapshots;
+`glyph-cluster`'s `contextWindow` has been 256,000 since 2026-11-14. `FetchModels` passes through
+whatever upstream returns without hardcoded model filtering.)
 
 | ID | Name | Context | Max output | Theos/request | Notes |
 | --- | --- | ---: | ---: | ---: | --- |
-| `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | **0** | Free (added 2026-11-24), the only non-320k entry with a premium-tier name |
+| `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | **0** | Free, the only non-320k free entry |
 | `deepai-cyber` | DeepAI Cyber | 320,000 | 131,072 | **0** | Free, text only |
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1017 | 320,000 | 131,072 | **0** | Free (upstream dropdown says `DeepSeek V4.1 Flash 1017`; the desktop app rewrites the old name to this) |
 | `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | **0** | Free, default model; measured 320k intact (see "Effective context ceiling" below) |
 | `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | Free, text only; measured ceiling **256k** (260k intact, 320k hard-rejected) |
 | `gpt-6-luna` | GPT-6 Luna | 320,000 | 128,000 | **0** | Free |
-| `mimo-2.6-flash` | MiMo 2.6 Flash | 320,000 | 131,072 | **0** | Free; measured ceiling **140k** (upstream silently truncates from 170k; the gateway truncates earlier) |
 | `mimo-2.6-pro` | MiMo 2.6 Pro | 320,000 | 131,072 | **0** | Free |
 | `minimax-m3.1-flash` | MiniMax M3.1 Flash | 320,000 | 131,072 | **0** | Free |
-| `muse-ember` | Muse Ember | 320,000 | 131,072 | **0** | Free (added 2026-11-14) |
+| `muse-ember` | Muse Ember | 320,000 | 131,072 | **0** | Free |
 | `qwen-3.8-flash` | Qwen 3.8 Flash | 320,000 | 128,000 | **0** | Free |
-| `solar-mini-4` | Solar Mini 4 | 320,000 | 131,072 | **0** | Free, text only |
+| `deepseek-v4.1-flash-fast` | DeepSeek V4.1 Flash 1017 Fast | 320,000 | 131,072 | 2 | Paid |
+| `ergo-1.0` | Ergo 1.0 | 320,000 | 131,072 | 2 | Paid since 2026-12-04 (was free), text only |
 | `minimax-m3` | MiniMax M3 | 320,000 | 131,000 | 2 | Paid, text only |
 | `glm-5.3` | GLM 5.3 | 320,000 | 131,072 | 3 | Paid, text only |
 | `kimi-k3` | Kimi K3 | 320,000 | 131,072 | 3 | Paid |
-| `kimi-k3.1-pro` | Kimi K3.1 Pro | 320,000 | 131,072 | 3 | Paid (added 2026-11-14) |
-| `gpt-6.1-terra` | GPT-6.1 Terra | 320,000 | 128,000 | 5 | Paid (added 2026-11-14) |
+| `kimi-k3.1-pro` | Kimi K3.1 Pro | 320,000 | 131,072 | 3 | Paid |
+| `glm-5.4` | GLM 5.4 | 320,000 | 128,000 | 4 | Paid (added 2026-12-04) |
 | `muse-spark-1.3` | Muse Spark 1.3 | 320,000 | 131,072 | 6 | Paid |
-| `gemini-4-hydrogen` | Gemini 4 Hydrogen | 320,000 | 131,072 | 8 | Paid (added 2026-11-14) |
-| `claude-sonnet-5-5` | Claude Sonnet 5.5 | 320,000 | 64,000 | 10 | Paid (added 2026-11-14) |
-| `gemini-4-argon` | Gemini 4 Argon | 320,000 | 131,072 | 10 | Paid |
-| `gemini-4-carbon` | Gemini 4 Carbon | 320,000 | 131,072 | 10 | Paid (added 2026-11-14) |
-| `gpt-6.1-sol` | GPT-6.1 Sol | 320,000 | 128,000 | 10 | Paid |
+| `gemini-4-hydrogen` | Gemini 4 Hydrogen | 320,000 | 131,072 | 8 | Paid |
+| `claude-sonnet-5-5` | Claude Sonnet 5.5 | 320,000 | 64,000 | 10 | Paid |
+| `gemini-4-carbon` | Gemini 4 Carbon | 320,000 | 131,072 | 10 | Paid |
+| `gpt-6.2-sol` | GPT-6.2 Sol | 320,000 | 128,000 | 10 | Paid |
+| `gemini-4-neon` | Gemini 4 Neon | 320,000 | 131,072 | 12 | Paid |
 | `claude-opus-5-5` | Claude Opus 5.5 | 320,000 | 64,000 | 15 | Paid |
 | `muse-wonder` | Muse Wonder | 320,000 | 131,072 | 15 | Paid |
 | `qwen-3.8-max-prime` | Qwen 3.8 Max Prime | 320,000 | 131,072 | 15 | Paid |
 | `claude-fable-5-2` | Claude Fable 5.2 | 320,000 | 64,000 | 20 | Paid |
-| `gpt-6-astra` | GPT-6 Astra | 320,000 | 128,000 | 50 | Paid, `/v1/responses` only |
+| `gpt-6.2-astra` | GPT-6.2 Astra | 320,000 | 128,000 | 40 | Paid, `/v1/responses` only |
 
 Notes:
 
-- Only `deepai-cyber` / `glm-5.3` / `glyph-cluster` / `solar-mini-4` / `minimax-m3` are text-only
+- Only `deepai-cyber` / `ergo-1.0` / `glm-5.3` / `glyph-cluster` / `minimax-m3` are text-only
   (`input: [text]`); the rest accept image input (`input: [text, image]`). All support reasoning;
 - **The lane-7 / lane-8 catalog converged `contextWindow` to 320,000 for all models except `glyph-cluster`
   at 256,000** (the live catalog since 0.3.41). **2026-11-19 recheck: lanes 5 / 6 / 7 return an
@@ -186,7 +187,7 @@ Notes:
   returns 401 `auth_required` (the earlier "same catalog with or without credentials" finding no
   longer holds). Catalog refresh and lane probing therefore borrow one pooled account's credential;
   see §10.1 for the operational pitfall;
-- `gpt-6-astra` has `api: openai-responses` and must be called through `/v1/responses`;
+- `gpt-6.2-astra` has `api: openai-responses` and must be called through `/v1/responses`;
   calling it on `/v1/chat/completions` is rejected upstream;
 - Paid models are metered in `Theos/request`, deducted from the account's daily allowance /
   balance; when exhausted upstream returns 403 (see §6.9);
@@ -258,13 +259,14 @@ seen by reverse-proxy / magpie-plugin clients that carry `previous_response_id`:
     on 2026-11-20 all 11 free models were measured (pure passthrough + unique random ASCII ladder,
     with multi-turn cross-checks). The effective window is looked up per model:
     - **9 free models**: `glm-5.3-flash`, `deepseek-v4.1-flash`, `qwen-3.8-flash`,
-      `minimax-m3.1-flash`, `muse-ember`, `solar-mini-4`, `gpt-6-luna`, `mimo-2.6-pro`,
-      `deepai-cyber` → **320,000** (equal to the catalog value; no more artificial 120k cap).
+      `minimax-m3.1-flash`, `muse-ember`, `gpt-6-luna`, `mimo-2.6-pro`, `deepai-cyber`,
+      `ergo-1.0` (now paid; entry kept) → **320,000** (equal to the catalog value; no more artificial 120k cap).
     - **`glyph-cluster` → 256,000** (260k intact, 320k hard-rejected upstream with 400; catalog's
       256k matches).
     - **`mimo-2.6-flash` → 140,000** (140k intact; from 170k upstream silently truncates —
       `prompt_tokens` drops to 5,296 ≈ 3%; the ceiling is between 140k and 170k, so 140k is the
-      conservative choice).
+      conservative choice. The model was delisted on 2026-12-04; the entry is kept).
+    - `claude-haiku-5-5` is nominally 95,000, so the generic `min(catalog value, 320,000)` applies.
     - Unknown / paid models → `min(catalog value, 320,000)`; no more blanket 120k.
     - **Request-body byte gate (2026-11-22, issue #7)**: the real upstream cliff is a
       **request body of about 196 KB**, not a token count — a second gateway's cross-measurement:
@@ -308,7 +310,7 @@ seen by reverse-proxy / magpie-plugin clients that carry `previous_response_id`:
   - Still **unsupported**: `conversation` (server-side sessions) and `input` `item_reference` —
     they rely on upstream-stored state the gateway cannot rebuild, so they return an explicit 400
     `unsupported_parameter`.
-- **`openai-responses` models (e.g. `gpt-6-astra`)**: requests are **passed through untouched** to
+- **`openai-responses` models (e.g. `gpt-6.2-astra`)**: requests are **passed through untouched** to
   upstream `/responses`. Whether `previous_response_id` / `conversation` can continue depends on
   upstream (that model returned 429 continuously on 2026-11-19, so it is unverified; the desktop
   app itself never uses chained continuation).
@@ -494,7 +496,7 @@ Other environment variables:
 | `PROXY_POOL` | Inference proxy pool (comma- or newline-separated full URLs; assigned round-robin per account at pool entry; legacy alias `DEEPAI_REGISTER_PROXY_POOL` still accepted) |
 | `PROXY_POOL_FILE` | Proxy-pool file (one per line) |
 | `DEEPAI2API_ENV_FILE` | Path to `.env` |
-| `DEEPAI2API_LOGIN_PKCE` | Whether browser sign-in uses PKCE (default `true`, matching desktop 0.3.55); `0` reverts to the old `state`+`port`-only shape |
+| `DEEPAI2API_LOGIN_PKCE` | Whether browser sign-in uses PKCE (default `true`, matching desktop 0.3.56); `0` reverts to the old `state`+`port`-only shape |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` server-side history TTL in hours (default `24`) |
 | `DEEPAI2API_HISTORY_MAX_ENTRIES` | Maximum turns in the `/v1/responses` server-side history cache (default `500`) |
 | `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | Global override for the replayed effective context ceiling (highest priority; default is the per-model table above; `0`/negative disables) |
@@ -790,7 +792,7 @@ docker run -d --name deepaicode2api \
   -e DEEPAI2API_DATA_PATH=/data/deepaicode2api-data.json \
   deepaicode2api
 
-sh scripts/deploy.sh v0.1.31                            # build → immutable tag → up → health check
+sh scripts/deploy.sh v0.1.34                            # build → immutable tag → up → health check
 DEEPAI2API_IMAGE=<old tag> sh scripts/deploy.sh         # roll back to a specific image
 ```
 
@@ -801,13 +803,15 @@ DEEPAI2API_IMAGE=<old tag> sh scripts/deploy.sh         # roll back to a specifi
   `mem_limit: 512m`; without one, `unless-stopped` never restarts a wedged process
   (2026-11-22 production retrospective).
 
-> `X-DeepAI-Code-Theos: 8` is the current client's (0.3.55) lane (7 across 0.3.41–0.3.50). The lane gate is adjusted by
+> `X-DeepAI-Code-Theos: 8` is the current client's (0.3.56) lane (7 across 0.3.41–0.3.50). The lane gate is adjusted by
 > upstream at any time: on 2026-11-18 it was "only 7", on 2026-11-19 ≤7 passed, on 2026-11-25 7 / 8
-> passed, and **on 2026-11-28 lane 7 returned 426 with only lane 8 passing** (see `docs/recon.md` §3).
+> passed, on 2026-11-28 lane 7 returned 426 with only lane 8 passing, and **on 2026-12-04 it widened
+> again to ≤8: 4 / 5 / 6 / 7 / 8 all return 200 and 9+ return 426** (see `docs/recon.md` §3).
 > Whether the protocol is caught up is judged by the `/theos` `lane_version` (the console overview's "upstream lane").
-> `X-DeepAI-Code-Machine` is still required by metered models: without it they return
-> `400 machine_required`. Containers usually cannot read the host's SMBIOS UUID, so
-> `DEEPAI_MACHINE_ID` is **mandatory** in container deployments. Filling in the desktop machine's
+> `X-DeepAI-Code-Machine` is required by metered models, but only while the **daily free grant has not
+> been issued yet**: without it the call returns `403 machine_required` (body carries `check_in`); once
+> `refresh_at` is set, omitting it still returns 200 (measured 2026-12-04). Containers usually cannot
+> read the host's SMBIOS UUID, so `DEEPAI_MACHINE_ID` is **mandatory** in container deployments. Filling in the desktop machine's
 > raw UUID reuses the same daily free quota.
 >
 > **Browser sign-in inside a container must use the paste callback**: upstream sends the browser to
@@ -880,7 +884,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   2026-11-28 lane 7 returned 426 with only lane 8 passing; the difference from upstream's current lane is
   observed via `/theos`'s `lane_version` (`Server.UpstreamLane` / `LaneDrift`, visible in the console
   overview);
-- The heartbeat `X-DeepAI-Code-Beacon`'s `v=` must be the current client version (now **0.3.55**,
+- The heartbeat `X-DeepAI-Code-Beacon`'s `v=` must be the current client version (now **0.3.56**,
   see `deepai.AppVersion`); `pi=` has been optional since 0.3.30, but sending it is harmless;
 - Lane-probe results are trusted unconditionally when validated by **the current build**
   (`Settings.LaneBuild == deepai.LaneVersion`), even if older than the compiled value; otherwise
@@ -903,7 +907,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
 - Upstream free quota is granted daily per "machine fingerprint + account" and returns 403 when
   exhausted; fingerprints are **one per account** (see §6.4), and when shared only the first account
   gets quota;
-- `openai-responses` models such as `gpt-6-astra` must use `/v1/responses`; calling them via
+- `openai-responses` models such as `gpt-6.2-astra` must use `/v1/responses`; calling them via
   `/v1/chat/completions` is rejected upstream (the gateway returns the error unchanged);
 - Speech-to-text upstream accepts only `audio/webm` / `audio/mp4`; transcode other formats first;
 - **The managed-host control plane** `/deepai_code/connect/*` (device registration / remote hosts /
@@ -931,13 +935,18 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   needs the DeepAI sign-in page to be reachable locally, otherwise use the Docker paste-callback flow
   (see §9). The gateway only reuses networking you already have; it does not provide or bypass
   network controls;
-- **A VPN egress gets the account-level `401 not_available`** (measured 2026-12-02, `docs/recon.md`
-  §4.3): on the same egress and with the same key, `/deepai_code/models` still returns **200**, while
-  `/theos` and `/chat/completions` return 401 — **free models included** — with no `Retry-After` or
-  any other hint in the response headers. The verdict fires after auth but before the lane /
-  fingerprint / check-in / proof headers, so **a different key, a different proxy, or extra headers all
-  change nothing**; the flag sits on the account, and only a fresh sign-in from a clean egress (a
-  residential IP is best) produces a usable one;
+- **`not_available` judges the egress IP, not the account** (measured 2026-12-04, correcting the
+  "account-level" reading of §105.5 / §106 in `docs/recon.md` §4.3): same key, same machine, same
+  headers — **datacenter exits** (Vultr / Peeryx / 3xK ASNs) always return `401 not_available`, two of
+  them not even reaching the app (edge nginx `403`). On a **residential ISP exit** `/theos` returns
+  **200** (246 Theos, seven `packages`, `lane_version: 8`) with a `check_in` nonce,
+  `/chat/completions` streams 200, and `/models` also returns 200. Only 1 of 16 URnetwork exits passed
+  (RCN / Ashburn), so the verdict is **per-exit IP reputation, not ASN-wide**. `/deepai_code/models`
+  answers 200 on every exit, so "the catalog loads" is not evidence of a usable exit, and the response
+  headers still carry no hint — only `error.code` does. Net: **a different key changes nothing, a
+  residential exit does** — provided it can **pin** a verified IP: shared rotating exits get re-assigned and a
+  flagged IP puts you back on 401 (full readings and the gateway-level experiment: `docs/recon.md` §4.3.5,
+  `docs/changes.md` §108);
 - **Single-instance deployment**: the pool, rate-limit buckets, and in-flight counters live in
   process memory, and the state file has a single writer (`tmp + fsync + rename`). Do not mount the
   same `DEEPAI2API_DATA_PATH` into multiple replicas writing concurrently, and do not expect replicas
@@ -1061,7 +1070,7 @@ overturned by later rechecks (trust the latest entries in `docs/changes.md` and 
 MIT. This project only replicates the call path of an already-signed-in local client; please observe
 DeepAI's terms of service.
 
-> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55, and extended in 0.3.52 to cover the `--attest` helper)**: in
+> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56, and extended in 0.3.52 to cover the `--attest` helper)**: in
 > `server.asar`'s `src/deepai/api.ts`, next to the lane header and check-in, a comment cites DeepAI
 > ToS §4 and states explicitly that these headers and the check-in exist for "DeepAI Code app
 > self-identification" and **must not be copied into other clients**. This project only reuses the

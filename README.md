@@ -44,9 +44,10 @@
 
 ## 一、逆向结论
 
-DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.55**，车道 8；
-0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 → 0.3.55 的 wire protocol 逐项比对：
-**0.3.41 抬了车道（6 → 7），0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 协议面零变更（车道仍 7），0.3.50 的 agent 运行时迁移（pi → dsh）不碰请求头 / 指纹 / 签到 / 推理端点 / 请求体字段，0.3.52 把车道抬到 8（7 → 8）并新增自证头 `X-DeepAI-Code-Proof`——除此之外请求头集合、指纹、签到形态、推理端点、请求体仍逐字未变；0.3.53 / 0.3.54 / 0.3.55 均为客户端可靠性/界面轮，协议面再次零变更（车道仍 8、6 个头、Proof 输入与常驻 JSONL helper、心跳、PKCE、机器指纹、请求体全部逐字符相同）**；
+DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.56**，车道 8；
+0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 → 0.3.55 → 0.3.56 的 wire protocol 逐项比对：
+**0.3.41 抬了车道（6 → 7），0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 协议面零变更（车道仍 7），0.3.50 的 agent 运行时迁移（pi → dsh）不碰请求头 / 指纹 / 签到 / 推理端点 / 请求体字段，0.3.52 把车道抬到 8（7 → 8）并新增自证头 `X-DeepAI-Code-Proof`——除此之外请求头集合、指纹、签到形态、推理端点、请求体仍逐字未变；0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 均为客户端可靠性/界面轮，协议面再次零变更（车道仍 8、6 个头、Proof 输入与常驻 JSONL helper、心跳、PKCE、机器指纹、请求体全部逐字符相同）**；
+0.3.56 只在上游侧新增了买额度入口（`POST /theos/checkout`）与 `/theos` 的 `packages` 字段、登录兑换响应里的可选 `account_id` / `legacy_account_ids`，网关不实现、只登记；
 0.3.45 新增的 DeepAI Connect（`/connect/*`、`/sponsored/authorize`、PKCE 登录）与
 0.3.47 的登录指引 / 恢复提示 / 启动与存储错误文案、0.3.48 的启动配对令牌修复与目录权限恢复指引、
 0.3.50 的 DeepSeek / OpenCode 托管 harness 路由、0.3.52 的编排 v2 / ACP provider / harness 运行时探测改动，
@@ -78,7 +79,7 @@ DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.
 | 会话粘性 | `X-Session-Affinity`（body 里的 `prompt_cache_key` 也会被上游使用）；网关另把它绑定到具体账号，让同一会话的前缀缓存留在同一个号上（见 §十） |
 | 容量拒绝 | `409 {"error":{"code":"session_busy"}}` + `Retry-After` |
 | 账号策略 | `403 social_login_required`：0.3.19 的阶段性收窄，2026-11-09 复测已解除；网关仍按 `blocked` 终态处理（见 `docs/recon.md` §4.1） |
-| 浏览器登录 | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256`（`SignInURL` 域名钉死 `api.deepai.org`）→ 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/`（带 `code_verifier`，404 时自动回退 `/exchange/`，409/5xx 自动退避重试）。PKCE 与 0.3.45–0.3.55 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
+| 浏览器登录 | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256`（`SignInURL` 域名钉死 `api.deepai.org`）→ 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/`（带 `code_verifier`，404 时自动回退 `/exchange/`，409/5xx 自动退避重试）。PKCE 与 0.3.45–0.3.56 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
 
 ### 1.2 上游本身就是 OpenAI 兼容的
 
@@ -115,51 +116,50 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
 ## 二、支持的模型
 
 模型目录**完全由上游下发**：网关只做缓存与别名，上游新增或下线模型都无需改代码。
-下表是 2026-11-18 从线上 `/v1/models` 导出的**实时目录**（28 个：12 免费 / 16 付费），
-**2026-11-24 复核：与 11-18 快照相比只多 1 个免费模型 `claude-haiku-5-5`**（95,000 / 64,000 / 0）；
-**2026-11-25 复核（车道 8）：28 条逐字段零差异**，且车道 7 / 8 拿到的目录完全相同，
-其余 27 个逐字段相同（ID / 名称 / 上下文 / 最大输出 / 价格 / `default: glm-5.3-flash` 全部相同，无下线改价），
+下表是 2026-12-04 从线上 `/v1/models` 导出的**实时目录**（28 个：10 免费 / 18 付费）。
+**2026-12-04 复核（客户端 0.3.56）：新增付费 `glm-5.4`（4 Theos），下线免费 `mimo-2.6-flash`，
+`ergo-1.0` 由免费改为付费（2 Theos）**；其余 25 个逐字段不变，`default` 仍 `glm-5.3-flash`。
+同轮也补上了上一轮漏跟的改名 / 改价：`gpt-6.1-sol` / `gpt-6.1-terra` / `gpt-6-astra` →
+`gpt-6.2-sol` / `gpt-6.2-astra`（astra 50 → 40 Theos），`gemini-4-argon` / `solar-mini-4` 下线、
+新增 `gemini-4-neon`（12 Theos）。
 `Theos/次` 取自上游 `theosPerRequest`（字符串），`0` 即免费。控制台「模型目录」页读的是同一份数据。
-（11-20 复核与 11-18 快照逐字段零差异；与 2026-11-14 的快照相比：**模型集合、名称、价格均未变**，只有 `glyph-cluster`
- 的 `contextWindow` 从 320,000 变为 256,000。更早的 `crouton-alpha` 已下线；
- 网关 `FetchModels` 按上游实际返回列表原样透传，不做额外硬编码过滤。
- 2026-11-14 那轮相对 11-13 新增 6 个、无下线：`muse-ember`（免费）、`kimi-k3.1-pro`、
- `gpt-6.1-terra`、`gemini-4-hydrogen`、`gemini-4-carbon`、`claude-sonnet-5-5`。）
+（11-20 / 11-25 两轮复核均与当轮快照逐字段零差异；`glyph-cluster` 的 `contextWindow` 自 11-14 起是 256,000；
+网关 `FetchModels` 按上游实际返回列表原样透传，不做额外硬编码过滤。）
 
 | ID | 名称 | 上下文 | 最大输出 | Theos/次 | 说明 |
 | --- | --- | ---: | ---: | ---: | --- |
-| `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | **0** | 免费（2026-11-24 新增），唯一非 320k 的付费级命名模型 |
+| `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | **0** | 免费，唯一非 320k 的免费模型 |
 | `deepai-cyber` | DeepAI Cyber | 320,000 | 131,072 | **0** | 免费，纯文本 |
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1017 | 320,000 | 131,072 | **0** | 免费（上游下拉是 `DeepSeek V4.1 Flash 1017`，桌面端会把旧名改写成它） |
 | `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | **0** | 免费，默认模型；实测 320k 完整（见下方「有效上下文上限」） |
 | `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；实测上限 **256k**（260k 完整、320k 硬拒绝） |
 | `gpt-6-luna` | GPT-6 Luna | 320,000 | 128,000 | **0** | 免费 |
-| `mimo-2.6-flash` | MiMo 2.6 Flash | 320,000 | 131,072 | **0** | 免费；实测上限 **140k**（170k 起上游静默截断，网关提前裁剪） |
 | `mimo-2.6-pro` | MiMo 2.6 Pro | 320,000 | 131,072 | **0** | 免费 |
 | `minimax-m3.1-flash` | MiniMax M3.1 Flash | 320,000 | 131,072 | **0** | 免费 |
-| `muse-ember` | Muse Ember | 320,000 | 131,072 | **0** | 免费（2026-11-14 新增） |
+| `muse-ember` | Muse Ember | 320,000 | 131,072 | **0** | 免费 |
 | `qwen-3.8-flash` | Qwen 3.8 Flash | 320,000 | 128,000 | **0** | 免费 |
-| `solar-mini-4` | Solar Mini 4 | 320,000 | 131,072 | **0** | 免费，纯文本 |
+| `deepseek-v4.1-flash-fast` | DeepSeek V4.1 Flash 1017 Fast | 320,000 | 131,072 | 2 | 付费 |
+| `ergo-1.0` | Ergo 1.0 | 320,000 | 131,072 | 2 | 付费（2026-12-04 起不再免费），纯文本 |
 | `minimax-m3` | MiniMax M3 | 320,000 | 131,000 | 2 | 付费，纯文本 |
 | `glm-5.3` | GLM 5.3 | 320,000 | 131,072 | 3 | 付费，纯文本 |
 | `kimi-k3` | Kimi K3 | 320,000 | 131,072 | 3 | 付费 |
-| `kimi-k3.1-pro` | Kimi K3.1 Pro | 320,000 | 131,072 | 3 | 付费（2026-11-14 新增） |
-| `gpt-6.1-terra` | GPT-6.1 Terra | 320,000 | 128,000 | 5 | 付费（2026-11-14 新增） |
+| `kimi-k3.1-pro` | Kimi K3.1 Pro | 320,000 | 131,072 | 3 | 付费 |
+| `glm-5.4` | GLM 5.4 | 320,000 | 128,000 | 4 | 付费（2026-12-04 新增） |
 | `muse-spark-1.3` | Muse Spark 1.3 | 320,000 | 131,072 | 6 | 付费 |
-| `gemini-4-hydrogen` | Gemini 4 Hydrogen | 320,000 | 131,072 | 8 | 付费（2026-11-14 新增） |
-| `claude-sonnet-5-5` | Claude Sonnet 5.5 | 320,000 | 64,000 | 10 | 付费（2026-11-14 新增） |
-| `gemini-4-argon` | Gemini 4 Argon | 320,000 | 131,072 | 10 | 付费 |
-| `gemini-4-carbon` | Gemini 4 Carbon | 320,000 | 131,072 | 10 | 付费（2026-11-14 新增） |
-| `gpt-6.1-sol` | GPT-6.1 Sol | 320,000 | 128,000 | 10 | 付费 |
+| `gemini-4-hydrogen` | Gemini 4 Hydrogen | 320,000 | 131,072 | 8 | 付费 |
+| `claude-sonnet-5-5` | Claude Sonnet 5.5 | 320,000 | 64,000 | 10 | 付费 |
+| `gemini-4-carbon` | Gemini 4 Carbon | 320,000 | 131,072 | 10 | 付费 |
+| `gpt-6.2-sol` | GPT-6.2 Sol | 320,000 | 128,000 | 10 | 付费 |
+| `gemini-4-neon` | Gemini 4 Neon | 320,000 | 131,072 | 12 | 付费 |
 | `claude-opus-5-5` | Claude Opus 5.5 | 320,000 | 64,000 | 15 | 付费 |
 | `muse-wonder` | Muse Wonder | 320,000 | 131,072 | 15 | 付费 |
 | `qwen-3.8-max-prime` | Qwen 3.8 Max Prime | 320,000 | 131,072 | 15 | 付费 |
 | `claude-fable-5-2` | Claude Fable 5.2 | 320,000 | 64,000 | 20 | 付费 |
-| `gpt-6-astra` | GPT-6 Astra | 320,000 | 128,000 | 50 | 付费，仅 `/v1/responses` |
+| `gpt-6.2-astra` | GPT-6.2 Astra | 320,000 | 128,000 | 40 | 付费，仅 `/v1/responses` |
 
 说明：
 
-- 只有 `deepai-cyber` / `glm-5.3` / `glyph-cluster` / `solar-mini-4` / `minimax-m3` 是纯文本
+- 只有 `deepai-cyber` / `ergo-1.0` / `glm-5.3` / `glyph-cluster` / `minimax-m3` 是纯文本
   （`input: [text]`），其余都接受图片输入（`input: [text, image]`）；全部支持推理（`reasoning`）；
 - **车道 7 / 8 的目录把 `contextWindow` 统一收敛到 320,000，只有 `glyph-cluster`
   是 256,000**（0.3.41 起的线上目录）。**2026-11-19 复测：车道 5 / 6 / 7 拿到的目录
@@ -167,7 +167,7 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
 - **2026-11-14 起上游 `/deepai_code/models` 要求 `Api-Key`**：不带 Key 一律 401
   `auth_required`（此前「带不带都返回同一份目录」的结论已失效）。网关的目录刷新与
   车道探测因此都借用号池里一个账号的凭据；运维上要知道的坑见 §10.1；
-- `gpt-6-astra` 的 `api` 是 `openai-responses`，必须走 `/v1/responses`，
+- `gpt-6.2-astra` 的 `api` 是 `openai-responses`，必须走 `/v1/responses`，
   用 `/v1/chat/completions` 调用会被上游拒绝；
 - 付费模型按 `Theos/次` 计量，从账号的每日额度 / 余额里扣；额度耗尽后上游返回 403（见 §6.9）；
 - 上游若还下发 `theosPerSecond`（按秒计费），控制台会在「每秒计费」列显示，
@@ -230,11 +230,13 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
   - **有效上下文上限（按模型实测值，避免上游静默丢历史）**：2026-11-20 把 11 个
     免费模型全部实测（纯透传 + 唯一随机 ASCII 阶梯，附多轮对照），有效窗口按模型查表：
     - **9 个免费模型**：`glm-5.3-flash`、`deepseek-v4.1-flash`、`qwen-3.8-flash`、
-      `minimax-m3.1-flash`、`muse-ember`、`solar-mini-4`、`gpt-6-luna`、
-      `mimo-2.6-pro`、`deepai-cyber` → **320,000**（等于标称值，不再人为砍到 120k）。
+      `minimax-m3.1-flash`、`muse-ember`、`gpt-6-luna`、`mimo-2.6-pro`、`deepai-cyber`、
+      `ergo-1.0`（现已转付费，表项保留）→ **320,000**（等于标称值，不再人为砍到 120k）。
     - **`glyph-cluster` → 256,000**（260k 完整，320k 被上游硬拒绝 400，目录标 256k 一致）。
     - **`mimo-2.6-flash` → 140,000**（140k 完整，170k 起上游「静默截断」：
-      `prompt_tokens` 掉到 5,296 ≈ 3%；上限落在 140k–170k，保守取 140k）。
+      `prompt_tokens` 掉到 5,296 ≈ 3%；上限落在 140k–170k，保守取 140k。该模型已于
+      2026-12-04 下线，表项保留） 。
+    - `claude-haiku-5-5` 标称 95,000，按通用规则取 `min(标称值, 320,000)`。
     - 未知 / 付费模型 → `min(标称值, 320,000)`，不再一律硬压 120k。
     - **请求体字节闸门（2026-11-22，issue #7）**：上游真正的悬崖是**请求体约 196 KB**，
       不是 token 数 —— 第三方网关交叉实测：195,809 B 完整读入，196,811 B 起上游静默丢掉开头
@@ -270,7 +272,7 @@ OpenRouter 风格的 `provider`、`reasoning`、`reasoning_details`、`cost` 等
     此时客户端应重新发送完整 `input`（或在重启后先开新对话）。
   - 仍**不支持**：`conversation`（服务端会话）与 `input` 里的 `item_reference`
     ——它们依赖上游保存的状态，网关无从重建，会回明确的 400 `unsupported_parameter`。
-- **`openai-responses` 模型（如 `gpt-6-astra`）**：请求**原样透传**到上游 `/responses`，
+- **`openai-responses` 模型（如 `gpt-6.2-astra`）**：请求**原样透传**到上游 `/responses`，
   `previous_response_id` / `conversation` 能否续接取决于上游
   （2026-11-19 该模型持续 429，尚未验证；桌面端自身从不使用链式续接）。
 
@@ -450,7 +452,7 @@ print(client.chat.completions.create(
 | `PROXY_POOL` | 推理代理池（逗号或换行分隔完整 URL；入池时按账号轮询分配；兼容旧别名 `DEEPAI_REGISTER_PROXY_POOL`） |
 | `PROXY_POOL_FILE` | 代理池文件（每行一个） |
 | `DEEPAI2API_ENV_FILE` | 指定 `.env` 路径 |
-| `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.55 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
+| `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.56 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` 服务端历史暂存存活小时数（默认 `24`） |
 | `DEEPAI2API_HISTORY_MAX_ENTRIES` | `/v1/responses` 服务端历史暂存最多轮次（默认 `500`） |
 | `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | 重放有效上下文上限的全局覆写（优先级最高；默认按模型查表，见上方上下文契约；`0`/负数关闭） |
@@ -750,7 +752,7 @@ docker run -d --name deepaicode2api \
   -e DEEPAI2API_DATA_PATH=/data/deepaicode2api-data.json \
   deepaicode2api
 
-sh scripts/deploy.sh v0.1.31                            # build → 不可变 tag → up → 健康检查
+sh scripts/deploy.sh v0.1.34                            # build → 不可变 tag → up → 健康检查
 DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜像
 ```
 
@@ -759,10 +761,12 @@ DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜�
 - 容器自带 `healthcheck`（镜像内 `wget /healthz`，30s 一次）与 `mem_limit: 512m`；
   之前没有 healthcheck，进程假死时 `unless-stopped` 永远不会重启（2026-11-22 线上复盘）；
 
-> `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.55）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
-> 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，**2026-11-28 实测 7 已返回 426，仅 8 通过**（见 `docs/recon.md` §3）。
+> `X-DeepAI-Code-Theos: 8` 是当前客户端（0.3.56）的车道（0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
+> 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，2026-11-28 实测 7 已返回 426（仅 8 通过），
+> **2026-12-04 复测又放宽成 ≤8：4 / 5 / 6 / 7 / 8 全 200，9 起 426**（见 `docs/recon.md` §3）。
 > 判断协议是否跟进要看 `/theos` 回的 `lane_version`（控制台概览的「上游车道」）。
-> `X-DeepAI-Code-Machine` 仍是计量模型的必需头：缺失时返回 `400 machine_required`。
+> `X-DeepAI-Code-Machine` 是计量模型的必需头，但只在**当日免费额度还没发下来**时硬性要求：
+> 缺头回 `403 machine_required`（body 带 `check_in`）；额度已发（`refresh_at` 有值）后缺头仍 200（2026-12-04 实测）。
 > 容器里通常读不到宿主机的 SMBIOS UUID，因此 `DEEPAI_MACHINE_ID` 在容器部署时**必填**。
 > 填桌面端所在机器的原始 UUID 即可复用同一份每日免费额度。
 >
@@ -826,9 +830,9 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   `/v1/messages` 保持透明代理，超限只在日志里打 `body_bytes` / `body_near_cap`——
   客户端仍应对长会话自行压缩历史；
 - `X-DeepAI-Code-Theos` 发 `8`（0.3.52 起；0.3.41–0.3.50 是 7）。上游门槛可能放宽，也可能收窄成窗口：2026-11-19 实测 ≤7 全通过、
-  2026-11-25 变为 7 / 8 窗口、2026-11-28 实测 7 已返 426 仅 8 通过、2026-12-02 复测一致；与上游当前车道的差异由
+  2026-11-25 变为 7 / 8 窗口、2026-11-28 实测 7 已返 426 仅 8 通过、**2026-12-04 又放宽成 ≤8（4–8 全 200，9 起 426）**；与上游当前车道的差异由
   `/theos` 的 `lane_version` 观测（`Server.UpstreamLane` / `LaneDrift`，控制台概览可见）；
-- 心跳 `X-DeepAI-Code-Beacon` 的 `v=` 必须是当前客户端版本（现为 **0.3.55**，见 `deepai.AppVersion`）；`pi=` 在 0.3.30 起是可选的，但发了不会错；
+- 心跳 `X-DeepAI-Code-Beacon` 的 `v=` 必须是当前客户端版本（现为 **0.3.56**，见 `deepai.AppVersion`）；`pi=` 在 0.3.30 起是可选的，但发了不会错；
 - 车道探测结果由**当前构建**验证过（`Settings.LaneBuild == deepai.LaneVersion`）时无条件信任，即使它比编译值旧；否则按 `max(存储值, 编译值)` 取较新值。探测序列从编译期车道开始，**不能先试旧车道**；
 - 请求体形状拒绝除匹配两版文案外，还兜底 `400 + code=invalid_request_error`；补形状重试仍失败时回传第二个错误；
 - Anthropic `budget_tokens` 按量级映射到 `low/medium/high/xhigh/max`（4k/16k/32k/64k 分界），`output_config.effort` 原样透传；2026-11-15 实测上游接受六档；
@@ -840,7 +844,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   无需改代码；看到 `blocked` 时先看 `last_err` 是否仍是该码，再决定是否重新授权；
 - 上游免费额度按「机器指纹 + 账号」每天发放，额度耗尽后返回 403；
   机器指纹**每个账号一份**（见 §6.4），共用时只有第一个账号能领到；
-- `gpt-6-astra` 等 `openai-responses` 模型必须走 `/v1/responses`；用
+- `gpt-6.2-astra` 等 `openai-responses` 模型必须走 `/v1/responses`；用
   `/v1/chat/completions` 调用会被上游拒绝（网关会原样回传错误）；
 - 语音转写上游只接受 `audio/webm` / `audio/mp4`，其他格式请先转码；
 - **不实现托管主机控制面** `/deepai_code/connect/*`（设备注册 / 远程主机 / TLS 中继）：
@@ -861,11 +865,15 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
   中国大陆用户可以把**上游请求**放进自己的代理：`PROXY_POOL` 或账号专属出口
   （见 §6.3）；浏览器登录仍需本地能打开 DeepAI 登录页，否则用 Docker 的粘贴回调
   完成（见 §九）。网关只复用你已有的网络，不提供也不绕过网络管制；
-- **VPN 出口会拿到账号级的 `401 not_available`**（2026-12-02 实测，`docs/recon.md` §4.3）：
-  同一个 Key 在同一出口上 `/deepai_code/models` 仍 **200**，但 `/theos` 与
-  `/chat/completions` 全部 401（**免费模型同样被拦**），响应头没有 `Retry-After` /
-  任何 hint。判定发生在鉴权之后、车道/指纹/签到/Proof 之前，**换 Key、换代理、加头都无效**；
-  该标记挂在账号上，只能在干净出口（住宅 IP 最佳）重新登录换号；
+- **`not_available` 判的是出口 IP，不是账号**（2026-12-04 实测修正 §105.5 / §106 的「账号级」结论）：
+  同一个 Key、同一台机、同一组头，**机房出口**（Vultr / Peeryx / 3xK 等 ASN）一律 `401 not_available`，
+  其中两条出口直接吃边缘 nginx `403`；换到**住宅 ISP 出口**后 `/theos` 回 **200**（余额 246 Theos、
+  7 档 `packages`、`lane_version: 8`）与 `check_in` nonce，`/chat/completions` 流式 200，`/models` 也 200。
+  16 条 URnetwork 出口里只有 1 条（RCN / Ashburn）过了，**判定是逐条出口的 IP 信誉，不是 ASN 级**。
+  `/deepai_code/models` 在任何出口都 200，所以「目录能读」不能当作出口合格的证据；
+  响应头依旧没有任何 hint，只能看 body 的 `error.code`。结论：**换 Key 没用，换住宅出口有用**
+  （但要能**粘住**一个已验过的 IP：共享轮换出口的出口 IP 会被重分配，落到被标记的 IP 上就又是 401；
+  完整读数与网关层实验见 `docs/recon.md` §4.3.5 / `docs/changes.md` §108）；
 - **单实例部署**：号池、限流桶、在途计数都在进程内存里，状态文件是单写者
   （`tmp + fsync + rename`）。不要把同一个 `DEEPAI2API_DATA_PATH` 挂给多个副本
   同时写，也不要期待多副本之间共享调度状态——横向扩展需要外置存储，当前不在范围内；
@@ -974,7 +982,7 @@ go build -ldflags "-X main.version=v0.1.2" -o bin/deepaicode2api .
 
 MIT。本项目仅复刻本机已登录客户端的调用链路，请遵守 DeepAI 的服务条款。
 
-> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
+> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
 > 车道头与签到旁边加了一段注释，援引 DeepAI ToS 第 4 条，明写这些请求头与签到是
 > 「DeepAI Code 应用自识别用」，**不允许复制进其它客户端**。本项目只是复用本机
 > 已登录客户端的既有链路、面向自己的账号，不做分发或代运营；如果你要把这套头
