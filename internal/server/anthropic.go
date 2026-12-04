@@ -8,6 +8,8 @@ import (
 	"deepaicode2api/internal/deepai"
 	"deepaicode2api/internal/gateway"
 	"deepaicode2api/internal/httpx"
+	"deepaicode2api/internal/jsonx"
+	"deepaicode2api/internal/respstate"
 )
 
 // --- Anthropic 请求模型 ---
@@ -43,6 +45,23 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeAnthropicErr(w, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
+	}
+	// 上下文闸：与 /v1/chat/completions 同一套 token + 字节双闸。
+	// 预设开启（truncation 未给或 "auto"）；显式 "disabled" 时超限回 400。
+	msgs, _ := payload["messages"].([]any)
+	reserve := 0
+	if n, ok := payload["max_tokens"].(float64); ok && n > 0 {
+		reserve = int(n)
+	}
+	allowAuto := jsonx.StrOf(payload["truncation"]) != "disabled"
+	newMsgs, outcome, limitMsg := respstate.EnforceLimits(
+		msgs, model.ID, model.ContextWindow, "", payload["tools"], reserve, allowAuto)
+	switch outcome {
+	case respstate.EnforceTooLong:
+		writeAnthropicErr(w, http.StatusBadRequest, "invalid_request_error", limitMsg)
+		return
+	case respstate.EnforceOK:
+		payload["messages"] = newMsgs
 	}
 	// 会话级 affinity：客户端给了就用，没给就用稳定前缀派生（见 request.go）。
 	// 既保上游前缀缓存分区，也让选号把同一会话钉在同一个账号上。
