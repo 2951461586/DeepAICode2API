@@ -9,6 +9,9 @@
 # 没有 TS_AUTHKEY 时行为与以前完全一致（直接 exec 网关），不影响现有部署。
 set -e
 
+# tailscaled 1.66（Alpine 3.20 的版本）没有 --operator，非 root 的 CLI 会被
+# "Use 'sudo tailscale ...' or --operator" 拒绝，所以这里以 root 起 daemon 并登录，
+# 网关本体仍然 drop 到 uid 10001（镜像里 adduser 的 app）。
 if [ -n "${TS_AUTHKEY:-}" ]; then
 	TS_SOCK=/tmp/tailscaled.sock
 	TS_STATE_DIR=/data/tailscale
@@ -20,7 +23,6 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 		--socks5-server=127.0.0.1:1055 \
 		--state="$TS_STATE_DIR/tailscaled.state" \
 		--socket="$TS_SOCK" \
-		--operator="$(id -un)" \
 		--port="${TS_PORT:-41641}" &
 	TS_PID=$!
 
@@ -53,4 +55,4 @@ if [ -n "${TS_AUTHKEY:-}" ]; then
 	echo "[tailscale] tailnet ip: ${TS_IP:-<none>} (daemon pid $TS_PID)"
 fi
 
-exec deepaicode2api "$@"
+exec su-exec app:app deepaicode2api "$@"

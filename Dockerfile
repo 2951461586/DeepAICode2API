@@ -19,7 +19,7 @@ FROM alpine:3.20
 # hadolint ignore=DL3018
 # tailscale：容器入口脚本可选地把本容器接入 tailnet（userspace 模式），
 # 让号池能用 tailnet 内网里的住宅出口；没有 TS_AUTHKEY 时完全不启用。
-RUN apk add --no-cache ca-certificates tzdata tailscale \
+RUN apk add --no-cache ca-certificates tzdata tailscale su-exec \
     && adduser -D -u 10001 app \
     && mkdir -p /data /data/tailscale \
     && chown -R 10001:10001 /data
@@ -28,8 +28,9 @@ COPY --from=build /out/deepaicode2api /usr/local/bin/deepaicode2api
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
+# 不用 USER 10001：用户态 tailscaled 与 `tailscale up` 需要 root，
+# 入口脚本在起完 tailnet 后用 su-exec 把网关进程 drop 回 app(10001)。
 WORKDIR /app
-USER 10001:10001
 
 ENV DEEPAI2API_HOST=0.0.0.0 \
     DEEPAI2API_PORT=10087 \
