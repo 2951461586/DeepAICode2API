@@ -18,9 +18,9 @@ const (
 	LaneVersion = "8"
 
 	// AppVersion 是上游据以识别客户端版本的应用版本号（心跳 v= 与 Proof 签到证明 v 字段）。
-	// 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 与 0.3.52 的 wire protocol 逐项复核零变更
-	//（见 docs/changes/entries-061-090.md §88 / §99 / §102 / §105 / §107）。
-	AppVersion = "0.3.56"
+	// 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 与 0.3.52 的 wire protocol 逐项复核零变更
+	//（见 docs/changes/entries-061-090.md §88 / §99 / §102 / §105 / §107，0.3.57 见 entries-115-144.md §118）。
+	AppVersion = "0.3.57"
 
 	// DesktopUserAgent 是桌面端访问赞助位渲染代理（/gravity-display-proxy）时
 	// 使用的 User-Agent。
@@ -150,7 +150,7 @@ const (
 
 // SignInOrigin 返回浏览器登录页应使用的上游源。
 //
-// 与桌面端 0.3.50–0.3.56（src/deepai/api.ts: deepAISignInUrl）一致：
+// 与桌面端 0.3.50–0.3.57（src/deepai/api.ts: deepAISignInUrl）一致：
 // 生产双域名（api.deepai.org / api2.deepai.org）统一钉死在 api.deepai.org，
 // 避免 OAuth 登录页跳转到 api2；非生产覆盖（自建代理 / 本地测试桩）原样保留。
 func SignInOrigin(apiOrigin string) string {

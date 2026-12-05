@@ -81,7 +81,7 @@ printf 'DEEPAI2API_MASTER_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
 状态文件: …/deepaicode2api-data.json
 机器指纹: a1b2c3d4e5f6…（用于上游按天发放免费 Theos）
 已导入账号 desktop-…（~/.deepai-code/userdata/secrets/deepai-account.bin）
-模型目录已更新：28 个模型，默认 glm-5.3-flash
+模型目录已更新：31 个模型，默认 glm-5.3-flash
 DeepAICode2API dev 已启动: http://127.0.0.1:10087/
 ```
 
@@ -215,7 +215,7 @@ scripts/                    CI 门禁 / 发布部署 / 压测排障脚本（详�
 
 MIT。本项目仅复刻本机已登录客户端的调用链路，请遵守 DeepAI 的服务条款。
 
-> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
+> **客户端自身的声明（0.3.43 新增，0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 仍在）**：`server.asar` 的 `src/deepai/api.ts` 在
 > 车道头与签到旁边加了一段注释，援引 DeepAI ToS 第 4 条，明写这些请求头与签到是
 > 「DeepAI Code 应用自识别用」，**不允许复制进其它客户端**。本项目只是复用本机
 > 已登录客户端的既有链路、面向自己的账号，不做分发或代运营；如果你要把这套头

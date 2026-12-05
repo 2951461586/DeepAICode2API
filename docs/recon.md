@@ -6,6 +6,31 @@
 
 > 抓包时间：应用版本 **0.3.20**（车道 4，2026-11-07 发布）。
 >
+> **2026-12-05 复核到 0.3.57（`releaseDate` 2026-12-04T21:51:55Z）：客户端发出的请求逐字节不变（`binCli` 只有 chunk 名 / Sentry debugId / sourceMappingURL 三处变了）；上游 `/theos` 与 `/models` 的响应形状也未变，只有模型目录新增 3 条。**
+> 官方 `latest.yml`：x64 `sha512` = `iiKOoRVk…`（604,299,520 B）、arm64 `sha512` = `E5uKEwmK…`（582,719,568 B），
+> 下载包 sha512 与 `latest.yml` 逐字节一致。`app.asar` 的 `package.json` 为 0.3.57（`t3codeCommitHash: d102cc93bf4d`）。
+> 本机 0.3.56 → **0.3.57** 静默安装，装完 `app.asar` / `server.asar` / `t3-resource-monitor.exe` 与安装包内
+> `app-64.7z` 解出的文件 **sha256 逐字节一致**。
+>
+> | 复核项 | 0.3.56 | 0.3.57 |
+> | --- | --- | --- |
+> | `app.asar` | 36,137,633 B / 2,386 条目 | **36,138,139 B / 2,386 条目**（只改 `dist-electron/main.cjs` +255 B 与 `snapShot-*.cjs`） |
+> | `server.asar` | 270,813,420 B / 26,712 条目 | **299,240,637 B / 29,150 条目**（新增 `@anthropic-ai/claude-agent-sdk-win32-x64` 等编排运行时） |
+> | `binCli` | `binCli-Dsgaa8Vz.mjs` 12,162,751 B | **`binCli-WqHUqYio.mjs` 同尺寸**：全文件 diff 仅 5 处（Sentry debugId / 三个 chunk 引用改名 / sourceMappingURL） |
+> | `/deepai_code/*` 与 `X-DeepAI-Code-*` 字面量 | 6 个头 | **逐条相同** |
+> | `DEEPAI_LANE_HEADERS` / 心跳 / Proof 输入 / 机器指纹 / 请求体构造器 | 车道 8 | **逐字节相同**（`binCli` 内 deepai 段零差异） |
+> | 原生 helper `t3-resource-monitor.exe` | sha256 `2c30b735…` | **`6c3ec81a…`**（`--attest` 一问一答形态未变） |
+>
+> 线上实测（2026-12-05，住宅出口 + 真号）：`/deepai_code/models` 200，`/deepai_code/theos` 200
+> （`lane_version: 8`、`check_in.nonce` 照常下发，字段集合仍是 `balance / check_in / enabled / granted /
+> lane_version / packages / purchased / refresh_at`）；车道 **9 仍 426**（`lane_version_unsupported`），车道 8 通过。
+> 即：0.3.57 是纯客户端可靠性轮（`/clear` `/reset` `/new`、工作区标签、RTL、连接共享恢复），
+> 协议面零变更，网关只跟 `AppVersion`。
+>
+> 模型目录（2026-12-05 `/models` 实测，**31 条 / 11 免费 / 20 付费**，较 0.3.56 轮新增 3 条）：
+> 免费 `inkling-2-mini`（320k / 131k，text+image）、付费 `minimax-m4`（3 Theos）、`step-5`（3 Theos / 64k 输出），
+> 其余 28 条逐字段未变，`default` 仍 `glm-5.3-flash`。
+>
 > **2026-12-04 复核到 0.3.56（`releaseDate` 2026-12-02T05:44:20Z）：客户端发出的请求逐字符不变；上游侧新增「买 Theos」入口与 `/theos` 的 `packages` 字段。**
 > 官方 `latest.yml`：x64 `sha512` = `+I7c5N0w…`（593,541,720 B）、arm64 `sha512` = `rEfRfo+7…`（571,929,240 B），
 > 下载包 sha512 与 `latest.yml` 逐字节一致；Authenticode `Valid`（`CN="Deep AI, Inc"`）。`app.asar` 的 `package.json` 为 0.3.56

@@ -116,3 +116,48 @@ if !s.proxyUsable(acct) || s.proxyCooling(acct) { return s.Up }  // → 全局�
 `keep` 为空一律不删。恢复：按 tag 重跑 `image.yml`（`gh workflow run image.yml -f ref=vX.Y.Z`）
 重建镜像，先 v0.2.0 再 v0.2.1，让 `latest` 落回当前版。教训：**删除类逻辑的第一版必须先干跑**，
 且「保留集合」的空值必须当作硬错误而不是「没有要保留的」。
+
+## 118. 2026-12-05 客户端 0.3.57 例行同步：协议面零变更，只跟 `AppVersion` + 模型目录 31 条（无版本号变更）
+
+**触发**：例行扫描。官方更新源 `latest.yml` 从 **0.3.56** 变为 **0.3.57**
+（`releaseDate` 2026-12-04T21:51:55Z；x64 604,299,520 B / sha512 `iiKOoRVk…`、
+arm64 582,719,568 B / sha512 `E5uKEwmK…`），本机桌面端仍是 0.3.56。
+
+**核实（白盒）**：下载包 sha512 与 `latest.yml` 逐字节一致；`app.asar` 的 `package.json`
+版本 0.3.57（`t3codeCommitHash: d102cc93bf4d`）。解 NSIS 的 `$PLUGINSDIR/app-64.7z` 后，
+`server.asar` → `apps/server/dist/binCli-WqHUqYio.mjs`（**12,162,751 B，与 0.3.56 的
+`binCli-Dsgaa8Vz.mjs` 同尺寸**）：全文件 diff 只有 5 处 —— Sentry `debugId`、
+三个 import chunk 改名、`sourceMappingURL`。也就是说 `src/deepai/*`（车道头、签到、
+`laneProof`、`machineId`、`openai-completions` 请求体构造）**逐字节未变**。
+
+| 复核项 | 0.3.56 | 0.3.57 |
+| --- | --- | --- |
+| `app.asar` | 36,137,633 B / 2,386 条目 | 36,138,139 B / 2,386 条目（只改 `dist-electron/main.cjs` +255 B、`snapShot-*.cjs`） |
+| `server.asar` | 270,813,420 B / 26,712 条目 | 299,240,637 B / 29,150 条目（新增 `@anthropic-ai/claude-agent-sdk-win32-x64` 等编排运行时，不进推理链路） |
+| `X-DeepAI-Code-*` / `/deepai_code/*` 字面量 | 6 个头 | 逐条相同 |
+| `DEEPAI_LANE_HEADERS` | 车道 8 | 车道 8，逐字节相同 |
+| 原生 helper `t3-resource-monitor.exe` | sha256 `2c30b735…` | `6c3ec81a…`（`--attest` 一问一答形态未变，调用参数在 `binCli` 里未改） |
+
+**线上实测（住宅出口 + 真号）**：`/deepai_code/models` 200、`/deepai_code/theos` 200
+（`lane_version: 8`，`check_in.nonce` 照常下发，字段集合仍 `balance / check_in / enabled /
+granted / lane_version / packages / purchased / refresh_at`）；车道 **9 仍 426**
+（`lane_version_unsupported`）。→ 协议面零变更，只把 `deepai.AppVersion` 跟到 0.3.57。
+
+**模型目录漂移**（`/models` 2026-12-05 实测，**31 条 / 11 免费 / 20 付费**，上一轮记的是 28）：
+新增免费 `inkling-2-mini`（320k / 131k，text+image）、付费 `minimax-m4`（3 Theos）与
+`step-5`（3 Theos / 64k 输出）；其余 28 条逐字段不变，`default` 仍 `glm-5.3-flash`。
+
+**改动**：`internal/model/types.go`（`AppVersion` 0.3.56 → 0.3.57 + 注释）；
+`docs/protocol.md`（版本链 + PKCE 范围）、`docs/recon.md`（新增 0.3.57 复核块）、
+`docs/models.md`（31 条 + 3 行）、`docs/limitations.md` / `docs/config.md` / `docs/deploy.md`
+（版本字面量）、`README.md` / `README.en.md`（模型数 + 客户端声明版本链）。
+
+**本机升级 + 清理**：官方安装包 `/S` 静默安装 0.3.56 → **0.3.57**，装完
+`app.asar` / `server.asar` / `t3-resource-monitor.exe` 与安装包解出的文件 **sha256 逐字节一致**
+（`app.asar` `e74e102d…`、`server.asar` `ca6a22e1…`、helper `6c3ec81a…`）。随后删除安装包、
+NSIS 解包目录与 asar 解包副本；`deepai-code-desktop-updater` 缓存与 `Downloads` 里均无旧安装包
+（上一轮已清），旧版本没有独立目录（Electron 原地覆盖）。
+
+**验证**：`go test ./...` + `scripts/lint.sh`（`gofmt` / `go vet` / 覆盖率红线）。
+**教训**：同尺寸的 `binCli` 不能当成「没变」——必须做内容 diff；反过来，`server.asar` 涨
+28 MB 也不等于协议变了，先看增长落在哪个依赖上，再决定要不要读协议代码。
