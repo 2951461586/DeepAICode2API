@@ -255,8 +255,8 @@ func (p *proxyClientCache) snapshot() []*deepai.Client {
 
 // clientFor 返回账号绑定的上游客户端（按代理缓存）。
 //
-// 专属出口要先过一道可用性探测（proxyUsable）：探测未过或冷却中时沿用全局客户端；
-// 没有全局出口时不退（直连在受限网络里必然撞 DNS 污染），判据见 useAccountExit。
+// 专属出口要先过一道可用性探测（proxyUsable）：首次未探过或探测失败时沿用全局客户端；
+// 冷却台账不改写路径选择，只影响调度排序（判据见 useAccountExit）。
 func (s *Server) clientFor(acct *deepai.Account) *deepai.Client {
 	if acct == nil || strings.TrimSpace(acct.Proxy) == "" {
 		return s.Up

@@ -46,6 +46,7 @@ func TestHTTPErrorAuthFailed(t *testing.T) {
 		want   bool
 	}{
 		{401, `{}`, true},
+		{401, `{"error":{"code":"not_available","message":"DeepAI is not available with a VPN."}}`, false},
 		{403, `{"error":{"code":"auth_required"}}`, true},
 		{403, `{"error":{"code":"invalid_api_key"}}`, true},
 		{403, `{"error":{"code":"email_unverified"}}`, true},
@@ -56,6 +57,12 @@ func TestHTTPErrorAuthFailed(t *testing.T) {
 		if got := mustErr(t, c.status, c.body).AuthFailed(); got != c.want {
 			t.Errorf("status=%d body=%s AuthFailed()=%v，期望 %v", c.status, c.body, got, c.want)
 		}
+	}
+	if !mustErr(t, 401, `{"error":{"code":"not_available"}}`).NotAvailable() {
+		t.Fatal("code=not_available 应判定为 NotAvailable")
+	}
+	if mustErr(t, 401, `{"error":{"code":"auth_required"}}`).NotAvailable() {
+		t.Fatal("code=auth_required 不应判定为 NotAvailable")
 	}
 }
 

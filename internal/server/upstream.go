@@ -76,8 +76,7 @@ func (s *Server) openModel(ctx context.Context, path string, body []byte, affini
 		avoid := s.avoidCoolingProxy
 		if retrySame != "" {
 			prefer = retrySame
-			// 同号重试时不再排除「出口冷却」：刚被冷却的是那条住宅出口，不是这个
-			// 账号本身；clientFor 会因冷却自动改走全局出口，等于「换路不换号」。
+			// 同号重试时不再排除「出口冷却」：单次传输抖动后允许先在同号再试一次保前缀缓存。
 			avoid = nil
 		}
 		acct, ok, candidates := s.Pool.PickAvoidingFor(group, prefer, avoid, requireQuota)
@@ -163,21 +162,20 @@ func (s *Server) openModel(ctx context.Context, path string, body []byte, affini
 			continue
 		}
 		httpErr := &deepai.HTTPError{Op: "上游推理", Status: resp.StatusCode, Body: payload}
-		// 有响应说明出口是通的（DNS/TCP/TLS/CONNECT 全过）——但 HTML 错误页
-		// 是 WAF / 代理网关拦的（线上 403 `<title>403 Forbidden</title>`、
-		// `nginx/1.24.0 (Ubuntu)`），不是上游的 JSON 语义错误：这种要记出口失败，
-		// 让该账号的出口冷却并退回全局出口（clientFor 会检查 proxyCooling）。
-		s.noteProxyResult(acct, !looksLikeHTML(payload))
+		// 出口级拒绝：
+		//   1. HTML 错误页（WAF / 代理网关 403/502）；
+		//   2. 401 not_available（上游判当前出口 IP 为 VPN / 地区不可用）。
+		// 这两类都是**出口问题**而非账号坏了：记出口冷却（供 PickAvoiding 排到末尾）、
+		// 摘掉会话粘性、不把无辜账号标 error，直接换其他出口的账号重试。
+		exitBlocked := looksLikeHTML(payload) || httpErr.NotAvailable()
+		s.noteProxyResult(acct, !exitBlocked)
 
-		// 出口被 WAF 拦（HTML 错误页）+ 账号绑了专属出口：这是**出口级**故障，
-		// 不是账号坏了。不 MarkFailure / 不 Block（否则 17 个号里几个会被无���标
-		// error 而白掉容量），只冷却出口、换下一个候选；该账号下一轮会因为出口冷却
-		// 自动改走全局出口（clientFor 看 proxyCooling），成功后状态自然恢复。
-		if proxyKey(acct) != "" && looksLikeHTML(payload) {
+		if proxyKey(acct) != "" && exitBlocked {
 			s.Pool.Release(acct.ID)
 			s.Pool.DropSticky(affinity, acct.ID)
 			s.metrics.ObserveUpstreamError(path, httpErr.Code(), httpErr.Status)
-			logx.Warn("出口被上游 WAF 拦截，已冷却该出口", "account", acctLabel(acct), "proxy", proxy.ProxyLabel(acct.Proxy))
+			logx.Warn("出口被上游拒绝（WAF/VPN），已冷却该出口",
+				"account", acctLabel(acct), "proxy", proxy.ProxyLabel(acct.Proxy), "code", httpErr.Code(), "status", httpErr.Status)
 			lastErr = httpErr
 			continue
 		}

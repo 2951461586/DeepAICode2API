@@ -78,13 +78,23 @@ func (e *HTTPError) Retryable() bool {
 }
 
 // AuthFailed 报告是否为账号鉴权失败。
+//
+// 例外：401 not_available 判的是出口 IP（VPN / 地区不可用），不是账号 Key 失效。
 func (e *HTTPError) AuthFailed() bool {
+	code := e.Code()
+	if code == CodeNotAvailable {
+		return false
+	}
 	if e.Status == http.StatusUnauthorized {
 		return true
 	}
-	code := e.Code()
 	return code == CodeAuthRequired || code == CodeInvalidAPIKey || code == CodeEmailUnverified
 }
+
+// NotAvailable 报告当前出口 IP 是否被上游判为 VPN / 地区不可用（401 not_available）。
+//
+// 这是出口级拒绝而非账号故障：应冷却对应出口并换出口重试，不要惩罚账号。
+func (e *HTTPError) NotAvailable() bool { return e.Code() == CodeNotAvailable }
 
 // SocialLoginRequired 报告账号是否被上游要求改用 Google/Apple 登录。
 //

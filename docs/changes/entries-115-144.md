@@ -117,7 +117,7 @@ if !s.proxyUsable(acct) || s.proxyCooling(acct) { return s.Up }  // → 全局�
 重建镜像，先 v0.2.0 再 v0.2.1，让 `latest` 落回当前版。教训：**删除类逻辑的第一版必须先干跑**，
 且「保留集合」的空值必须当作硬错误而不是「没有要保留的」。
 
-## 118. 2026-12-05 客户端 0.3.57 例行同步：协议面零变更，只跟 `AppVersion` + 模型目录 31 条（无版本号变更）
+## 118. 2026-12-05 客户端 0.3.57 例行同步：协议面零变更，只跟 `AppVersion` + 模型目录 31 条（v0.2.2）
 
 **触发**：例行扫描。官方更新源 `latest.yml` 从 **0.3.56** 变为 **0.3.57**
 （`releaseDate` 2026-12-04T21:51:55Z；x64 604,299,520 B / sha512 `iiKOoRVk…`、
@@ -161,3 +161,35 @@ NSIS 解包目录与 asar 解包副本；`deepai-code-desktop-updater` 缓存与
 **验证**：`go test ./...` + `scripts/lint.sh`（`gofmt` / `go vet` / 覆盖率红线）。
 **教训**：同尺寸的 `binCli` 不能当成「没变」——必须做内容 diff；反过来，`server.asar` 涨
 28 MB 也不等于协议变了，先看增长落在哪个依赖上，再决定要不要读协议代码。
+
+## 119. 2026-12-06 出口抖动根治（预检续检空窗 + `not_available` 出口级冷却 + 代理池收敛）与 `deploy-vm.sh` GHCR 截断修复（v0.2.3）
+
+**触发**：2026-12-06 例行巡检发现两项隐藏风险：
+1. `scripts/deploy-vm.sh --prune-registry -n` 干跑显示 `cut` 取的是最老保留版（`v0.2.1` index `13:32:15Z`），
+   因 Buildx 先推 4 个平台子清单再推 index（早 1–3 秒），`< "$cut"` 会把 `v0.2.1` 自己的 4 个平台子清单一起删掉；
+   同时 `prune_registry` 内 3 处 `${var//a/b}` 属于 bashism，在 Debian/Ubuntu 的 `dash` `/bin/sh` 下会直接报错。
+2. 线上 `liziai` 日志每 10 分钟成批出现 `签到预热未完成 … dial tcp 128.x/202.x/108.x:443: connection timed out`
+   （直连撞 DNS 污染），且部分账号 `last_err` 反复记录 `401 not_available`（UR 共享出口 IP 漂移）。
+
+**根因与修复**：
+
+1. **`scripts/deploy-vm.sh`**：`cut` 改取「最新待删带 tag 版本」的 `updated_at`（`head -n $((count - 2)) | tail -n 1`），
+   无标签清单用 `<= "$cut"` 清理并增加非空保护；`${keep// /}` 与 `${names//|/,}` 改为 POSIX `tr`。
+   实操清理 `v0.2.0` 后，GHCR 保留 10 个版本，通过 OCI Registry API 逐一确认 `v0.2.2` / `v0.2.1` / `latest`
+   各自 4/4 子清单均 200，`v0.2.0` 已 404。
+2. **`internal/server/proxyhealth.go`**：`exitProber.check()` 原先在 10 分钟 `proxyProbeTTL` 过期时直接返回
+   `usable=false` 并起异步探测（5–14s），导致健康出口每 10 分钟瞬断 5–14s、把流量甩回无全局代理的直连撞 DNS 污染。
+   改为 **stale-while-revalidate**：曾验证通过的出口在后台续检期间继续放行，仅当续检明确失败后才撤销；
+   并给 `probeExit` 的临时 `&http.Transport{}` 补上 `defer tr.CloseIdleConnections()`，消除每 10 分钟遗留的空闲连接池。
+3. **`internal/model/errors.go` + `internal/server/upstream.go`**：新增 `HTTPError.NotAvailable()`
+   并在 `AuthFailed()` 中排除 `CodeNotAvailable`（出口 IP 判 VPN 不是账号 Key 失效）；`openModel` 将
+   `looksLikeHTML(payload) || httpErr.NotAvailable()` 统一作为出口级拒绝处理——冷却对应出口、摘掉会话粘性、
+   不惩罚无辜账号，直接换其他出口重试；顺手清理 `request.go` / `upstream.go` 中遗留的旧注释与损坏 UTF-8 字节。
+4. **`liziai` 代理池收敛**：实测原 5 条中 `edge-3:7125` 已漂移为 `401 not_available`、`edge-1:7167` 为非粘性轮换、
+   `edge-1:7173` 在复验中翻成 `401 not_available`；通过 URnetwork API 补筛并收敛为 3 条实测粘性 200 出口
+   （`edge-1:7119` SA unique、`edge-4:7143` TR residential、`edge-3:7137` CL `152.231.78.133`），
+   12 号均分 4 号/出口，`checkin 12/12`、`ready 12 / degraded 0 / quota_fresh 12`。
+
+**验证**：新增 `TestExitProberStaleWhileRevalidate`、`TestNotAvailableCoolsExitWithoutBlankingAccount` 及
+`TestHTTPErrorAuthFailed` 的 `not_available` 用例；`scripts/lint.sh` + `scripts/coverage-gate.sh`（22/22）+
+`go test -race ./...` 全绿。

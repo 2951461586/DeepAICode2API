@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"deepaicode2api/internal/deepai"
 )
@@ -158,5 +159,78 @@ func TestProvenExitBeatsCooldown(t *testing.T) {
 	}
 	if s.useAccountExit(acct) {
 		t.Fatal("预检失败的出口不应再被使用")
+	}
+}
+
+// TestExitProberStaleWhileRevalidate 固化 2026-12-06 线上观测到的周期性直连抖动：
+// proxyProbeTTL（10 分钟）到期刷新期间，曾验证通过的出口必须继续放行（stale-while-revalidate），
+// 不能瞬间翻成 false 把健康流量甩回无全局代理的直连（撞 DNS 污染超时 15s）。
+func TestExitProberStaleWhileRevalidate(t *testing.T) {
+	var p exitProber
+	const key = "https://exit-1:7119"
+
+	// 1. 首次未探测：不放行，拉起后台预检；在途并发调用不重复起探测。
+	if usable, start := p.check(key); usable || !start {
+		t.Fatalf("首次未探测 = (%v, %v)，期望 (false, true)", usable, start)
+	}
+	if usable, start := p.check(key); usable || start {
+		t.Fatalf("首次探测在途 = (%v, %v)，期望 (false, false)", usable, start)
+	}
+
+	// 2. 预检通过后模拟 TTL 过期：拉起后台续检，同时继续放行。
+	p.record(key, true)
+	p.mu.Lock()
+	p.entries[key] = probeEntry{ok: true, at: time.Now().Add(-proxyProbeTTL - time.Second)}
+	p.mu.Unlock()
+
+	if usable, start := p.check(key); !usable || !start {
+		t.Fatalf("已通过出口 TTL 过期首次 = (%v, %v)，期望 (true, true)", usable, start)
+	}
+	if usable, start := p.check(key); !usable || start {
+		t.Fatalf("已通过出口续检在途 = (%v, %v)，期望 (true, false)", usable, start)
+	}
+
+	// 3. 后台续检明确失败后，立即撤销放行。
+	p.record(key, false)
+	if usable, start := p.check(key); usable || start {
+		t.Fatalf("续检失败缓存期内 = (%v, %v)，期望 (false, false)", usable, start)
+	}
+
+	// 4. 失败条目过期后重探期间仍保持不放行。
+	p.mu.Lock()
+	p.entries[key] = probeEntry{ok: false, at: time.Now().Add(-proxyProbeTTL - time.Second)}
+	p.mu.Unlock()
+	if usable, start := p.check(key); usable || !start {
+		t.Fatalf("失败条目过期重探 = (%v, %v)，期望 (false, true)", usable, start)
+	}
+}
+
+// TestNotAvailableCoolsExitWithoutBlankingAccount 固化 401 not_available（出口被判 VPN）
+// 的出口级处置：冷却该出口、不把无辜账号标 error，避免后续请求反复撞同一条漂移出口。
+func TestNotAvailableCoolsExitWithoutBlankingAccount(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"DeepAI is not available with a VPN.","type":"not_available","code":"not_available"}}`))
+	})
+	s, key := newTestServer(t, u)
+	if !s.Store.UpdateAccount("acc-1", func(a *deepai.Account) { a.Proxy = "http://127.0.0.1:9" }) {
+		t.Fatal("设置代理失败")
+	}
+	acct := s.Store.Account("acc-1")
+
+	rec := do(t, s, http.MethodPost, "/v1/chat/completions", key,
+		`{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}],"stream":false}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("状态码 = %d，期望 401（原样回传上游错误）", rec.Code)
+	}
+	if got := s.Store.Account("acc-1").Status; got != "ok" {
+		t.Fatalf("账号状态 = %q，出口 IP 判 VPN 不应把账号标 error", got)
+	}
+	if !s.proxyCooling(acct) {
+		t.Fatal("not_available 的出口应进入冷却")
+	}
+	if s.ProxyCoolingCount() != 1 {
+		t.Fatalf("冷却出口数 = %d，期望 1", s.ProxyCoolingCount())
 	}
 }

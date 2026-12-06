@@ -64,24 +64,33 @@ prune_registry() {
 	# 保留列表必须是**单行空格分隔**：多行 $keep 与 " $id " 的 case 匹配永远失败，
 	# 2026-12-04 就是这样把两个保留版本也删了。
 	keep=$(printf '%s\n' "$tags" | tail -n 2 | cut -d' ' -f1 | tr '\n' ' ')
-	cut=$(printf '%s\n' "$tags" | tail -n 2 | head -n 1 | cut -d' ' -f2)
+	keep_trim=$(printf '%s' "$keep" | tr -d '[:space:]')
 	count=$(printf '%s\n' "$tags" | grep -c . || true)
 	echo "== GHCR 带标签版本 $count 个；保留：${keep:-（无）}"
 	# 少于 3 个就没有可删的；keep 为空说明 API 异常，一律不删。
-	if [ "${count:-0}" -lt 3 ] || [ -z "${keep// /}" ]; then
+	if [ "${count:-0}" -lt 3 ] || [ -z "$keep_trim" ]; then
 		echo "  无需清理"
 		return 0
 	fi
+	# 截断时间戳取「最新待删带 tag 版本」，而不是「最老保留版」：
+	# buildx 先推 4 个平台子清单再推 multi-arch index（早 1–3 秒），
+	# 用最老保留版做 < 截断会把该保留版自己的子清单一起删掉。
+	cut=$(printf '%s\n' "$tags" | head -n $((count - 2)) | tail -n 1 | cut -d' ' -f2)
+	if [ -z "$cut" ]; then
+		echo "  截断时间戳为空，跳过无标签清理" >&2
+		return 1
+	fi
 	printf '%s\n' "$tags" | while read -r id _ names; do
 		[ -n "${id:-}" ] || continue
+		disp=$(printf '%s' "$names" | tr '|' ',')
 		case " $keep " in
-		*" $id "*) echo "  保留 ${names//|/,}" ; continue ;;
+		*" $id "*) echo "  保留 $disp" ; continue ;;
 		esac
-		say "删除 ${names//|/,} ($id)"
+		say "删除 $disp ($id)"
 		[ "$dry" -eq 1 ] || gh api -X DELETE "$pkg/$id" --silent
 	done
-	# 无标签清单：只删比「最老的保留版本」还早的，避免动到保留版的平台清单。
-	gh api "$pkg?per_page=100" --jq ".[] | select((.metadata.container.tags|length)==0 and .updated_at < \"$cut\") | .id" |
+	# 无标签清单：只删时间戳 <= 「最新待删带 tag 版本」的，不动保留版的平台子清单。
+	gh api "$pkg?per_page=100" --jq ".[] | select((.metadata.container.tags|length)==0 and .updated_at <= \"$cut\") | .id" |
 		while read -r id; do
 			[ -n "$id" ] || continue
 			say "删除无标签清单 $id"

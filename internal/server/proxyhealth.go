@@ -107,6 +107,10 @@ type exitProber struct {
 }
 
 // check 返回是否已知可用，以及是否需要由调用方拉起一次后台预检。
+//
+// 对已经通过预检的出口采用 stale-while-revalidate：TTL 到期拉起后台续检期间
+// 继续返回 usable=true，直到续检明确失败才撤销放行；避免每 10 分钟刷新窗口
+// 把健康流量甩回全局直连（在无全局代理的受限网络里会立刻撞 DNS 污染超时）。
 func (p *exitProber) check(key string) (usable, startProbe bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -117,9 +121,9 @@ func (p *exitProber) check(key string) (usable, startProbe bool) {
 			p.inflight = map[string]bool{}
 		}
 		p.inflight[key] = true
-		return false, true
+		return seen && e.ok, true
 	}
-	return fresh && e.ok, false
+	return seen && e.ok, false
 }
 
 func (p *exitProber) record(key string, ok bool) {
@@ -193,6 +197,7 @@ func (s *Server) probeExit(ctx context.Context, raw string) error {
 		TLSHandshakeTimeout: 8 * time.Second,
 		ForceAttemptHTTP2:   true,
 	}
+	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, Timeout: proxyProbeTimeout}
 
 	origin := deepai.DefaultOrigin
