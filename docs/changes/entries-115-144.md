@@ -219,3 +219,21 @@ NSIS 解包目录与 asar 解包副本；`deepai-code-desktop-updater` 缓存与
 4. **修正 `proxyEgressKey` 注释口径**（`internal/server/admin_actions.go`）：写明 `u.Host` 保留完整主机名（含 URnetwork 子域名 token）与端口，不会把同 edge:port 下的不同隧道误合并。
 
 **验证**：`scripts/lint.sh`（含前端 ESM 语法 / `console-smoke.mjs`）、22 包 `scripts/coverage-gate.sh` 与 `go test -race ./internal/gateway ./internal/server` 全绿。
+
+## 122. 2026-12-06 客户端 0.3.58 同步与车道 8 → 9（v0.2.6）
+
+**触发**：2026-12-06 上午 10:26 观测到上游 `/theos` 的 `lane_version` 抬至 `9` 并开放 8 / 9 过渡窗口；13:48 官方三端更新源（`latest.yml` / `latest-mac.yml` / `latest-linux.yml`）发布 **0.3.58**（`releaseDate: 2026-12-06T05:48:49.860Z`，Linux `.deb` 172,258,120 B，sha512 `u5hIUD2Je/…` 逐字节一致）；15:45 实测上游已关闭车道 8（`/deepai_code/models` 与 `/deepai_code/theos` 车道 7 / 8 / 10 均返 `426 lane_version_unsupported`，仅车道 9 返 `200`，车道 9 `/chat/completions` `glm-5.3-flash` 200）。
+
+**白盒核对（0.3.57 `server.asar` vs 0.3.58 `app.asar`）**：
+
+- `apps/server/dist/binCli-*.mjs`：`DEEPAI_LANE_HEADERS["X-DeepAI-Code-Theos"]` 从 `"8"` 抬至 **`"9"`**；
+- 请求头集合（12 项，含 6 个核心头 + `X-Session-Affinity` + Connect 头）、端点集合、`X-DeepAI-Code-Proof` 实现与调用点、`X-DeepAI-Code-Beacon`、`machineId` 区域、`node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js`（`f0dd1d008d6c926d`，65,294 B）全部逐字符相同；
+- 嵌套 `@deepseek-ai/dsh-llm-pi-ai` 的 `openai-completions.js` 仅内联了 `openai-completions-reasoning.js` 辅助函数，无请求体字段变化；
+- 模型目录仍为 **31 条**（11 免费 / 20 付费，默认 `glm-5.3-flash`），逐 ID 与 0.3.57 零差异。
+
+**改动**：
+
+1. `internal/model/types.go`：`LaneVersion = "8"` → **`"9"`**，`AppVersion = "0.3.57"` → **`"0.3.58"`**；
+2. 同步测试锚点（`internal/deepai/client_test.go`、`internal/server/{lane,protocol_fixes}_test.go`、`internal/observe/metrics_test.go`）与文档（`README.md` / `README.en.md` / `docs/{protocol,config,deploy,limitations,changes}.md`）。
+
+**验证**：全量 `go test ./...`、`scripts/lint.sh`、`scripts/coverage-gate.sh` 全绿；`v0.2.6` 打包部署到 `liziai`，`/healthz` `lane=9 / lane_compiled=9 / lane_upstream=9 / lane_drift=0`、`ready=12`、公网 chat `200`。

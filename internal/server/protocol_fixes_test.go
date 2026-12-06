@@ -177,7 +177,7 @@ func TestUpstreamLaneDrift(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"enabled":true,"balance":"1","lane_version":9}`)
+		_, _ = io.WriteString(w, `{"enabled":true,"balance":"1","lane_version":10}`)
 	})
 	s, _ := newTestServer(t, u)
 
@@ -185,12 +185,12 @@ func TestUpstreamLaneDrift(t *testing.T) {
 	if _, err := s.Up.Theos(ctxT(t), acct); err != nil {
 		t.Fatalf("Theos: %v", err)
 	}
-	if got := s.UpstreamLane(); got != 9 {
-		t.Fatalf("UpstreamLane = %d，期望 9", got)
+	if got := s.UpstreamLane(); got != 10 {
+		t.Fatalf("UpstreamLane = %d，期望 10", got)
 	}
 	drift := s.LaneDrift()
 	if drift <= 0 {
-		t.Fatalf("上游 9 > 网关 %s，漂移应为正数，实际 %d", s.CurrentLane(), drift)
+		t.Fatalf("上游 10 > 网关 %s，漂移应为正数，实际 %d", s.CurrentLane(), drift)
 	}
 
 	rec := do(t, s, http.MethodGet, "/health", "", "")
@@ -198,7 +198,7 @@ func TestUpstreamLaneDrift(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("解析 /health: %v", err)
 	}
-	if out["lane_upstream"].(float64) != 9 || out["lane_drift"].(float64) != float64(drift) {
+	if out["lane_upstream"].(float64) != 10 || out["lane_drift"].(float64) != float64(drift) {
 		t.Fatalf("/health 车道字段不对: %#v", out)
 	}
 }

@@ -105,9 +105,9 @@ func TestWritePrometheusContract(t *testing.T) {
 		LogRequests:  10,
 		LogFailed:    1,
 		Keys:         2,
-		Lane:         8,
-		CompiledLane: 8,
-		UpstreamLane: 9,
+		Lane:         9,
+		CompiledLane: 9,
+		UpstreamLane: 10,
 	})
 	body := b.String()
 	for _, needle := range []string{
@@ -117,9 +117,9 @@ func TestWritePrometheusContract(t *testing.T) {
 		`gateway_accounts{state="quota_due"} 1`,
 		`gateway_log_requests_total 10`,
 		`gateway_keys 2`,
-		`gateway_lane 8`,
-		`gateway_lane{source="compiled"} 8`,
-		`gateway_upstream_lane 9`,
+		`gateway_lane 9`,
+		`gateway_lane{source="compiled"} 9`,
+		`gateway_upstream_lane 10`,
 		`gateway_request_duration_seconds_bucket{endpoint="chat",le="0.25"} 1`,
 		"gateway_checkin_seconds_bucket",
 		"gateway_admission_wait_seconds_bucket",

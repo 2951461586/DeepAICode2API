@@ -94,8 +94,8 @@ func TestClientSendsRequiredHeaders(t *testing.T) {
 	if v := got.Get(HeaderLane); v != LaneVersion {
 		t.Fatalf("%s = %q，期望 %q", HeaderLane, v, LaneVersion)
 	}
-	if LaneVersion != "8" {
-		t.Fatalf("车道版本 = %q，0.3.52 客户端使用 8（0.3.41–0.3.50 是 7）", LaneVersion)
+	if LaneVersion != "9" {
+		t.Fatalf("车道版本 = %q，0.3.58 客户端使用 9（0.3.52–0.3.57 是 8）", LaneVersion)
 	}
 	if inst := got.Get(HeaderInstance); len(inst) != 32 || strings.Trim(inst, "0123456789abcdef") != "" {
 		t.Fatalf("%s = %q，期望 32 位小写 hex", HeaderInstance, inst)
