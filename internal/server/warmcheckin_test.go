@@ -155,3 +155,30 @@ func TestWarmCheckInsHonoursCooldown(t *testing.T) {
 		t.Fatalf("退避中仍向上游发了 %d 个请求", n)
 	}
 }
+
+// TestWarmCheckInsCoolsNotAvailableExit 固化后台预热对 401 not_available 的感知：
+// 后台先撞到出口被判 VPN 时提前冷却该出口，且不把账号标成 error。
+func TestWarmCheckInsCoolsNotAvailableExit(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"DeepAI is not available with a VPN.","type":"not_available","code":"not_available"}}`))
+	})
+	s, _ := newTestServer(t, u)
+	if !s.Store.UpdateAccount("acc-1", func(a *deepai.Account) { a.Proxy = "http://127.0.0.1:9" }) {
+		t.Fatal("设置代理失败")
+	}
+	acct := s.Store.Account("acc-1")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if got := s.WarmCheckIns(ctx, 4, 2); got != 1 {
+		t.Fatalf("预热处理账号数 = %d，期望 1", got)
+	}
+	if !s.proxyCooling(acct) {
+		t.Fatal("后台预热遇到 401 not_available 应提前冷却该出口")
+	}
+	if st := s.Store.Account("acc-1").Status; st != "ok" {
+		t.Fatalf("账号状态 = %q，后台预热不应把账号标 error", st)
+	}
+}

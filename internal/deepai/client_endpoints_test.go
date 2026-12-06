@@ -37,9 +37,6 @@ func TestNewClientIsInferenceShaped(t *testing.T) {
 	if c.HTTP == nil || c.HTTP.Transport == nil {
 		t.Fatal("HTTP client / transport 未初始化")
 	}
-	if c.checkIns == nil {
-		t.Fatal("签到存储未初始化")
-	}
 	if NewClient().Instance == c.Instance {
 		t.Fatal("每个进程/客户端应生成独立实例号")
 	}

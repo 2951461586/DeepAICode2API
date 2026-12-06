@@ -152,10 +152,10 @@ func (s *Server) RefreshLane(ctx context.Context) (string, error) {
 	return lane, nil
 }
 
-// applyLane 把车道写回设置与所有已缓存的客户端。
+// applyLane 把车道写回设置（单一真源）。
 //
-// Client.SetLane 走 atomic，所以这里可以在请求进行中安全地换道；
-// 新建的代理客户端在 clientFor 里会带上当前车道。
+// 直连与各出口代理客户端均通过 Runtime（s.runtimeConfig → s.CurrentLane）按请求拉取，
+// 写回设置后无需再向已缓存客户端逐个推送。
 func (s *Server) applyLane(lane string) {
 	lane = strings.TrimSpace(lane)
 	if lane == "" {
@@ -170,9 +170,6 @@ func (s *Server) applyLane(lane string) {
 	if err := s.Store.Save(); err != nil {
 		log.Printf("保存车道版本失败: %v", err)
 	}
-
-	s.Up.SetLane(lane)
-	s.proxyClients.setLane(lane)
 
 	if prev != lane {
 		log.Printf("[lane] 车道切换: %s → %s", prev, lane)

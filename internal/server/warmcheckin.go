@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -176,6 +177,19 @@ func (s *Server) WarmCheckIns(ctx context.Context, limit, workers int) int {
 				return
 			}
 			s.warm.note(t.acct.ID, out.Err == nil, time.Now())
+			if out.Err == nil {
+				// 仅当本次确实经专属出口发出并成功时才解除该出口冷却，避免直连兜底误清。
+				if t.client != nil && t.client.Proxy != "" {
+					s.noteProxyResult(t.acct, true)
+				}
+			} else {
+				// 后台签到先撞到出口级拒绝（401 not_available / WAF HTML）时提前冷却该出口，
+				// 让后续推理调度优先绕开已漂移出口。
+				var he *deepai.HTTPError
+				if errors.As(out.Err, &he) && (he.NotAvailable() || looksLikeHTML(he.Body)) {
+					s.noteProxyResult(t.acct, false)
+				}
+			}
 			mu.Lock()
 			done++
 			mu.Unlock()

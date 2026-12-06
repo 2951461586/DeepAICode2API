@@ -32,18 +32,19 @@ func (s *Server) Close(ctx context.Context) {
 	deepai.CloseProofHelpers()
 }
 
+func closeClientIdle(c *deepai.Client) {
+	if c == nil || c.HTTP == nil {
+		return
+	}
+	c.HTTP.CloseIdleConnections()
+}
+
 // closeIdleConnections 关闭所有上游客户端（含各出口代理客户端）的空闲连接。
 func (s *Server) closeIdleConnections() {
-	closeIdle := func(c *deepai.Client) {
-		if c == nil || c.HTTP == nil {
-			return
-		}
-		c.HTTP.CloseIdleConnections()
-	}
-	closeIdle(s.Up)
+	closeClientIdle(s.Up)
 
 	for _, c := range s.proxyClients.snapshot() {
-		closeIdle(c)
+		closeClientIdle(c)
 	}
 }
 

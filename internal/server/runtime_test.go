@@ -45,4 +45,19 @@ func TestRuntimeConfigIsPulled(t *testing.T) {
 	if got := s.Up.Runtime().Lane; got != "6" {
 		t.Fatalf("直连客户端车道 = %q，期望与代理客户端一致", got)
 	}
+
+	// 真正缓存出来的独立代理客户端通过 applyLane 写设置后即可拉取新车道，不依赖推送 SetLane。
+	const exit = "http://127.0.0.1:9"
+	s.proxyProbe.record(exit, true)
+	pc := s.clientFor(acct)
+	if pc == s.Up || pc.Proxy != exit {
+		t.Fatalf("期望独立代理客户端，实际 %+v", pc)
+	}
+	s.applyLane("7")
+	if got := s.Up.Lane(); got != "7" {
+		t.Fatalf("applyLane 后直连客户端车道 = %q，期望 7", got)
+	}
+	if got := pc.Lane(); got != "7" {
+		t.Fatalf("applyLane 后已缓存代理客户端车道 = %q，期望 7", got)
+	}
 }

@@ -193,3 +193,16 @@ NSIS 解包目录与 asar 解包副本；`deepai-code-desktop-updater` 缓存与
 **验证**：新增 `TestExitProberStaleWhileRevalidate`、`TestNotAvailableCoolsExitWithoutBlankingAccount` 及
 `TestHTTPErrorAuthFailed` 的 `not_available` 用例；`scripts/lint.sh` + `scripts/coverage-gate.sh`（22/22）+
 `go test -race ./...` 全绿。
+
+## 120. 2026-12-06 代码审计 P1 四项收口（v0.2.4）
+
+**背景**：2026-12-06 对全仓架构、分层、耦合与并发卫生扫描后，收掉 4 项最小高收益 P1 改动（不动架构边界与白盒测试布局）。
+
+**改动**：
+
+1. **出口客户端缓存回收**（`internal/server/request.go`、`lifecycle.go`、`admin_actions.go`）：`proxyClientCache` 新增 `prune(active)`，在 `adminAssignProxy` / `adminClearProxy` / `adminRemove` 落盘后剔除不再被任何账号引用的代理客户端并调用 `CloseIdleConnections()`；`clientFor` 与 `pruneProxyClients` 统一用 `proxyKey` / `strings.TrimSpace` 归一，消除换池后的连接池滞留。
+2. **收敛 `applyLane` 为单一拉取真源**（`internal/server/lane.go`、`request.go`）：移除 `applyLane` 里多余的 `s.Up.SetLane` 与 `proxyClientCache.setLane` 推送路径，直连与各出口代理客户端均由 `Runtime`（`s.runtimeConfig`）统一拉取当前车道。
+3. **`checkInStore` 值嵌入消除零值竞态**（`internal/deepai/client.go`、`checkin.go`）：`Client.checkIns` 由指针改为值嵌入并在 `state()` 加锁懒初始化 map，去掉无锁的 `if c.checkIns == nil` 分支，零值 `&deepai.Client{}` 并发调用同样 `-race` 无竞态。
+4. **后台签到预热感知出口拒绝**（`internal/server/warmcheckin.go`）：`WarmCheckIns` 收到 `401 not_available` 或 WAF HTML 错误页时提前冷却该出口（不标账号 error）；当本次确实经专属出口发出并成功时解除冷却。
+
+**验证**：新增 `TestProxyClientCachePrunesRetiredExits`、`TestWarmCheckInsCoolsNotAvailableExit`，扩展 `TestRuntimeConfigIsPulled`（真实独立代理客户端拉取 `applyLane`）与 `TestStateForLazilyInitializes`（8 协程零值并发 `-race`）；`scripts/lint.sh`、`scripts/coverage-gate.sh`（22/22）与 `go test -race ./internal/deepai ./internal/server` 全绿。

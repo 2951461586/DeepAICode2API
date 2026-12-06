@@ -247,6 +247,9 @@ func (s *Server) adminRemove(w http.ResponseWriter, raw []byte) {
 	if !s.persistOrFail(w) {
 		return
 	}
+	if removed {
+		s.pruneProxyClients()
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": removed})
 }
 
@@ -318,6 +321,9 @@ func (s *Server) adminClearProxy(w http.ResponseWriter, match func(*deepai.Accou
 	})
 	if !s.persistOrFail(w) {
 		return
+	}
+	if cleared > 0 {
+		s.pruneProxyClients()
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "cleared": cleared})
 }
@@ -408,6 +414,9 @@ func (s *Server) adminAssignProxy(w http.ResponseWriter, raw []byte) {
 	})
 	if !s.persistOrFail(w) {
 		return
+	}
+	if assigned > 0 {
+		s.pruneProxyClients()
 	}
 	// distinct 让运维一眼看出「池子够不够」：17 个号 / 11 个出口必然有共享。
 	distinct := 0

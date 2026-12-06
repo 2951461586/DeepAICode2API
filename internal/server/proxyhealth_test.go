@@ -234,3 +234,40 @@ func TestNotAvailableCoolsExitWithoutBlankingAccount(t *testing.T) {
 		t.Fatalf("冷却出口数 = %d，期望 1", s.ProxyCoolingCount())
 	}
 }
+
+// TestProxyClientCachePrunesRetiredExits 固化出口客户端缓存回收：
+// 账号改绑/清空代理或删除后，已不再被引用的代理客户端应从缓存移除，防止换池累积泄露连接池。
+func TestProxyClientCachePrunesRetiredExits(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	const (
+		exitA = "http://exit-a:7119"
+		exitB = "http://exit-b:7143"
+	)
+	s.Store.UpsertAccount(&deepai.Account{ID: "acc-2", Name: "b", APIKey: "sk-b", Enabled: true, Status: "ok", Proxy: exitB})
+	if !s.Store.UpdateAccount("acc-1", func(a *deepai.Account) { a.Proxy = exitA }) {
+		t.Fatal("设置 acc-1 代理失败")
+	}
+	s.proxyProbe.record(exitA, true)
+	s.proxyProbe.record(exitB, true)
+
+	cA := s.clientFor(s.Store.Account("acc-1"))
+	cB := s.clientFor(s.Store.Account("acc-2"))
+	if cA == s.Up || cB == s.Up || len(s.proxyClients.snapshot()) != 2 {
+		t.Fatalf("前置条件：应缓存 2 个独立代理客户端，实际 %d", len(s.proxyClients.snapshot()))
+	}
+
+	// 清掉 acc-1 代理后回收：仅 exitB 保留，exitA 被移除。
+	s.Store.UpdateAccount("acc-1", func(a *deepai.Account) { a.Proxy = "" })
+	s.pruneProxyClients()
+	snap := s.proxyClients.snapshot()
+	if len(snap) != 1 || snap[0].Proxy != exitB {
+		t.Fatalf("回收后缓存 = %d 个（期望只剩 %s）", len(snap), exitB)
+	}
+
+	// 删除 acc-2 后回收：缓存归零。
+	s.Store.RemoveAccount("acc-2")
+	s.pruneProxyClients()
+	if n := len(s.proxyClients.snapshot()); n != 0 {
+		t.Fatalf("全部账号移除后缓存应为空，实际 %d", n)
+	}
+}

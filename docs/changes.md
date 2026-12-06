@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.2.4 | 120 | 代码审计 P1 四项收口：`proxyClientCache` 换池/删号后回收并关空闲连接、`applyLane` 去重收敛到 `Runtime` 拉取真源、`checkInStore` 值嵌入消除零值并发竞态、`WarmCheckIns` 感知 `401 not_available`/WAF 提前冷却出口 |
 | v0.2.3 | 119 | 修两项线上风险：① `deploy-vm.sh --prune-registry` 无标签截断改为「最新待删带 tag 版本」（避免删掉保留版子清单）+ 去 bashism，并清掉 GHCR `v0.2.0`；② 出口抖动三根因：预检 TTL 过期改为 stale-while-revalidate（补 `CloseIdleConnections`）、`401 not_available` 按出口级拒绝冷却不惩罚账号、`liziai` 代理池剔除漂移出口收敛到 3 条粘性出口（12/12 `ok`） |
 | v0.2.2 | 118 | 客户端 0.3.57 例行同步：`binCli` 与 0.3.56 同尺寸、diff 只有 Sentry debugId / chunk 改名 → 协议面零变更，只跟 `AppVersion`；模型目录 28 → **31**（新增 `inkling-2-mini` / `minimax-m4` / `step-5`）；本机静默升级 + 清安装包 |
 | 未发版（随 v0.2.1） | 117 | 部署与清理合并成 `scripts/deploy-vm.sh`（scp → sha256 → 备份 → install → 版本门禁 → 清理线上/本地/GHCR）：附一次真实事故 —— `--prune-registry` 的多行 keep 匹配失效把两个保留 tag 删光，已按 tag 重跑 image.yml 重建并加两道闸 |
@@ -72,6 +73,7 @@
 
 #### 条目 115–144 → [`docs/changes/entries-115-144.md`](changes/entries-115-144.md)
 
+- 120 2026-12-06 代码审计 P1 四项收口：代理客户端回收 / `applyLane` 去推送 / `checkInStore` 值嵌入 / 后台预热冷却 `not_available`（v0.2.4）
 - 119 2026-12-06 修 `deploy-vm.sh` GHCR 清理时间界 Bug + 出口 10 分钟续检空窗 / `not_available` 出口级冷却 + 代理池收敛（v0.2.3）
 - 118 2026-12-05 客户端 0.3.57 例行同步 + 模型目录 31 条（v0.2.2）
 - 117 2026-12-04 部署 + 清理一条命令（`scripts/deploy-vm.sh`）；附 GHCR 误删事故与修复（无版本号变更）

@@ -83,10 +83,6 @@ type checkInStore struct {
 	m  map[string]*checkInState
 }
 
-func newCheckInStore() *checkInStore {
-	return &checkInStore{m: map[string]*checkInState{}}
-}
-
 // checkInKey 以 API Key 区分签到状态：同一个 Client 会被多个账号复用
 // （只按代理分桶），签到挑战必须按账号隔离。
 func checkInKey(acct *Account) string {
@@ -99,6 +95,9 @@ func checkInKey(acct *Account) string {
 func (s *checkInStore) state(key string) *checkInState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = map[string]*checkInState{}
+	}
 	st := s.m[key]
 	if st == nil {
 		st = &checkInState{}
@@ -108,9 +107,6 @@ func (s *checkInStore) state(key string) *checkInState {
 }
 
 func (c *Client) stateFor(acct *Account) *checkInState {
-	if c.checkIns == nil {
-		c.checkIns = newCheckInStore()
-	}
 	return c.checkIns.state(checkInKey(acct))
 }
 

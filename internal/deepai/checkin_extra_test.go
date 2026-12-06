@@ -33,15 +33,12 @@ func TestCheckInKey(t *testing.T) {
 	}
 }
 
-// TestStateForLazilyInitializes 覆盖零值 Client（未经过构造器）的兜底路径。
+// TestStateForLazilyInitializes 覆盖零值 Client（未经过构造器）的并发安全与惰性初始化。
 func TestStateForLazilyInitializes(t *testing.T) {
 	c := &Client{}
 	st := c.stateFor(nil)
 	if st == nil {
 		t.Fatal("stateFor 不应返回 nil")
-	}
-	if c.checkIns == nil {
-		t.Fatal("stateFor 应惰性初始化签到存储")
 	}
 	if c.stateFor(nil) != st {
 		t.Fatal("同一 key 的签到状态应稳定复用")
@@ -50,6 +47,19 @@ func TestStateForLazilyInitializes(t *testing.T) {
 	other := c.stateFor(&Account{APIKey: "sk-other"})
 	if other == st {
 		t.Fatal("不同账号不应共享签到状态")
+	}
+
+	// 零值 Client 并发调用 stateFor 必须无竞态（-race 下验证）。
+	zero := &Client{}
+	done := make(chan struct{}, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			_ = zero.stateFor(&Account{APIKey: "sk-concurrent"})
+			done <- struct{}{}
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		<-done
 	}
 }
 

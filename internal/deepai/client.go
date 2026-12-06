@@ -134,8 +134,8 @@ type Client struct {
 	// Proof 决定是否 / 如何发送 X-DeepAI-Code-Proof（off / random / helper）。
 	Proof ProofConfig
 
-	// checkIns 缓存每个 API Key 的签到挑战与心跳时间。
-	checkIns *checkInStore
+	// checkIns 缓存每个 API Key 的签到挑战与心跳时间（零值可用，自带锁）。
+	checkIns checkInStore
 }
 
 // NewClient 构造上游客户端（默认读取环境代理）。
@@ -183,7 +183,6 @@ func NewClientWithFingerprint(proxyRaw, userAgent string) *Client {
 		Instance:           newInstanceID(),
 		Proof:              ProofConfigFromEnv(),
 		BrowserFingerprint: true,
-		checkIns:           newCheckInStore(),
 		HTTP: &http.Client{
 			Transport: transport,
 			// 上游会 302 跳到登录页，跟随只会掩盖鉴权失败。
