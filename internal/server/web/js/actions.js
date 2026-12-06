@@ -84,6 +84,7 @@ export function checkin(id){
   return step().catch(function(e){ toast(t("查询失败：{msg}", { msg: e.message }), "err"); });
 }
 
+// 导出供 scripts/console-smoke.mjs 回归测试直接调用（页面内部仅在本文件使用）。
 export function finishCheckin(done, bad){
   var detail = bad.length
     ? "\n" + bad.slice(0, 5).map(function(x){ return x.name + ": " + x.err; }).join("\n")

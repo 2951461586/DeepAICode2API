@@ -1,22 +1,19 @@
-package server
+package gateway
 
 import (
 	"sort"
 	"strings"
 	"time"
 
-	"deepaicode2api/internal/deepai"
-	"deepaicode2api/internal/gateway"
 	"deepaicode2api/internal/jsonx"
 )
 
 // --- Responses 流事件生成器 ---
 
-// 本文件留在 server 包（而不是 gateway）：生成器直接写 *sseWriter，
-// 而 sseWriter 属于 HTTP 传输层。字段映射那部分已抽到 internal/gateway。
-
-type responsesStreamGen struct {
-	sw            *sseWriter
+// ResponsesStreamWriter 把 OpenAI Chat Completions 增量流翻译为 OpenAI Responses
+// SSE 事件序列。与 AnthropicBlockWriter 对称：通过 send 回调输出事件，不依赖 HTTP 层。
+type ResponsesStreamWriter struct {
+	send          func(event string, v any)
 	model         string
 	respID        string
 	createdAt     int64
@@ -28,13 +25,10 @@ type responsesStreamGen struct {
 	reasoningID   string
 	reasoningBuf  strings.Builder
 	toolItems     map[int]*responsesToolState
-	finishReason  string
 	// output 按 output_index 记录最终条目：关闭顺序（文本 → 推理 → 工具）与
 	// output_index 不一定同序（上游可能先发工具再发文本），发出前必须按
 	// index 排序，否则 response.output 的顺序与流里报的 output_index 矛盾。
 	output []responsesOutputItem
-	// finalResponse 是 complete() 時的最終 response 物件；供伺服端歷史暫存使用。
-	finalResponse map[string]any
 }
 
 // responsesOutputItem 是最终 response.output 的一项（带排序键）。
@@ -52,25 +46,24 @@ type responsesToolState struct {
 	finished bool
 }
 
-func newResponsesStreamGen(sw *sseWriter, model string) *responsesStreamGen {
-	return &responsesStreamGen{
-		sw:        sw,
+// NewResponsesStreamWriter 构造一个 Responses 流事件生成器。
+func NewResponsesStreamWriter(model string, send func(event string, v any)) *ResponsesStreamWriter {
+	return &ResponsesStreamWriter{
+		send:      send,
 		model:     model,
-		respID:    "resp_" + deepai.RandomHex(12),
+		respID:    newID("resp"),
 		createdAt: time.Now().Unix(),
 		toolItems: map[int]*responsesToolState{},
 		output:    []responsesOutputItem{},
 	}
 }
 
-func (g *responsesStreamGen) emit(event string, v map[string]any) {
+func (g *ResponsesStreamWriter) emit(event string, v map[string]any) {
 	v["type"] = event
-	if raw := jsonEvent(v); raw != nil {
-		g.sw.event(event, raw)
-	}
+	g.send(event, v)
 }
 
-func (g *responsesStreamGen) response(status string, usage gateway.Usage) map[string]any {
+func (g *ResponsesStreamWriter) response(status string, usage Usage) map[string]any {
 	resp := map[string]any{
 		"id": g.respID, "object": "response", "created_at": g.createdAt,
 		"status": status, "model": g.model,
@@ -93,7 +86,7 @@ func (g *responsesStreamGen) response(status string, usage gateway.Usage) map[st
 }
 
 // sortedOutput 按 output_index 返回最终输出条目（不改动内部切片）。
-func (g *responsesStreamGen) sortedOutput() []any {
+func (g *ResponsesStreamWriter) sortedOutput() []any {
 	items := make([]responsesOutputItem, len(g.output))
 	copy(items, g.output)
 	sort.SliceStable(items, func(i, j int) bool { return items[i].index < items[j].index })
@@ -104,17 +97,19 @@ func (g *responsesStreamGen) sortedOutput() []any {
 	return out
 }
 
-func (g *responsesStreamGen) created() {
+// Created 发出初始 response.created 事件。
+func (g *ResponsesStreamWriter) Created() {
 	g.emit("response.created", map[string]any{
-		"response": g.response("in_progress", gateway.Usage{}),
+		"response": g.response("in_progress", Usage{}),
 	})
 }
 
-func (g *responsesStreamGen) reasoning(delta string) {
+// Reasoning 追加一段思考摘要增量。
+func (g *ResponsesStreamWriter) Reasoning(delta string) {
 	if !g.reasoningOpen {
 		g.closeText()
 		g.reasoningOpen = true
-		g.reasoningID = "rs_" + deepai.RandomHex(12)
+		g.reasoningID = newID("rs")
 		g.emit("response.output_item.added", map[string]any{
 			"output_index": g.outputIndex,
 			"item": map[string]any{
@@ -134,11 +129,12 @@ func (g *responsesStreamGen) reasoning(delta string) {
 	})
 }
 
-func (g *responsesStreamGen) textDelta(delta string) {
+// TextDelta 追加一段正文增量。
+func (g *ResponsesStreamWriter) TextDelta(delta string) {
 	if !g.textOpen {
 		g.closeReasoning()
 		g.textOpen = true
-		g.textItemID = "msg_" + deepai.RandomHex(12)
+		g.textItemID = newID("msg")
 		g.emit("response.output_item.added", map[string]any{
 			"output_index": g.outputIndex,
 			"item": map[string]any{
@@ -158,13 +154,14 @@ func (g *responsesStreamGen) textDelta(delta string) {
 	})
 }
 
-func (g *responsesStreamGen) toolCall(idx int, id, name, args string) {
+// ToolCall 追加一段函数调用增量（支持按 idx 并行交错分片）。
+func (g *ResponsesStreamWriter) ToolCall(idx int, id, name, args string) {
 	g.closeText()
 	state, ok := g.toolItems[idx]
 	if !ok {
 		state = &responsesToolState{
-			itemID: "fc_" + deepai.RandomHex(12),
-			callID: jsonx.FirstString(id, "call_"+deepai.RandomHex(8)),
+			itemID: newID("fc"),
+			callID: jsonx.FirstString(id, newID("call")),
 			name:   name,
 			index:  g.outputIndex,
 		}
@@ -189,7 +186,7 @@ func (g *responsesStreamGen) toolCall(idx int, id, name, args string) {
 	}
 }
 
-func (g *responsesStreamGen) closeReasoning() {
+func (g *ResponsesStreamWriter) closeReasoning() {
 	if !g.reasoningOpen {
 		return
 	}
@@ -209,7 +206,7 @@ func (g *responsesStreamGen) closeReasoning() {
 	g.outputIndex++
 }
 
-func (g *responsesStreamGen) closeText() {
+func (g *ResponsesStreamWriter) closeText() {
 	if !g.textOpen {
 		g.closeReasoning()
 		return
@@ -235,7 +232,7 @@ func (g *responsesStreamGen) closeText() {
 	g.outputIndex++
 }
 
-func (g *responsesStreamGen) closeTools() {
+func (g *ResponsesStreamWriter) closeTools() {
 	// map 迭代顺序是随机的；最终 response.output 必须按 output_index 排列，
 	// 否则并行工具调用的输出顺序会随机变化。
 	idxs := make([]int, 0, len(g.toolItems))
@@ -264,17 +261,19 @@ func (g *responsesStreamGen) closeTools() {
 	}
 }
 
-func (g *responsesStreamGen) fail(err error) {
+// Fail 在流中途出错时发出 error 事件。
+func (g *ResponsesStreamWriter) Fail(err error) {
 	g.emit("error", map[string]any{"message": err.Error()})
 }
 
-func (g *responsesStreamGen) complete(usage gateway.Usage) {
+// Complete 关闭所有未结束输出项、发出 response.completed，并返回最终 response 对象供历史暂存使用。
+func (g *ResponsesStreamWriter) Complete(usage Usage) map[string]any {
 	g.closeText()
 	g.closeReasoning()
 	g.closeTools()
 	resp := g.response("completed", usage)
-	g.finalResponse = resp
 	g.emit("response.completed", map[string]any{
 		"response": resp,
 	})
+	return resp
 }

@@ -27,7 +27,7 @@ export function toggleSort(name, key){
   return st;
 }
 
-export function cmpVal(a, b){
+function cmpVal(a, b){
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;

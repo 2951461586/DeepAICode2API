@@ -431,10 +431,12 @@ func (s *Server) adminAssignProxy(w http.ResponseWriter, raw []byte) {
 	})
 }
 
-// proxyEgressKey 把代理串归一成「出口标识」（host:port），用于统计账号数。
+// proxyEgressKey 把代理串归一成「出口标识」（完整 host:port，含 URnetwork 子域名 token），
+// 用于统计账号数。
 //
 // 存储层的代理串可能带或不带 scheme（`https://host:port` / `host:port`），
-// 直接字符串比较会把同一个出口当成两个。
+// 直接字符串比较会把同一个出口当成两个；u.Host 保留完整主机名，不会把同 edge:port 下
+// 不同子域名 token 的独立隧道误合并。
 func proxyEgressKey(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

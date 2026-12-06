@@ -86,7 +86,7 @@ function removeAccount(a){
   }).then(function(ok){ if (ok) accountOp("remove", {id: a.id}); });
 }
 
-export function rowMenu(a){
+function rowMenu(a){
   var m = menuToggle("操作");
   m.addEventListener("click", function(ev){
     ev.stopPropagation();
@@ -120,7 +120,7 @@ export function rowMenu(a){
 // maskEmail 把邮箱脱敏成 u***@domain；非邮箱（纯名称）走 maskWord。
 //
 // 只保留首字母与域名：既能让人对上号，又不把完整账号落到屏幕/截图/录屏里。
-export function maskEmail(s){
+function maskEmail(s){
   s = String(s || "");
   var at = s.indexOf("@");
   if (at <= 0) return maskWord(s);
@@ -128,7 +128,7 @@ export function maskEmail(s){
 }
 
 // maskWord 把普通标识符脱敏成首字母 + ***（长于 4 时保留末位）。
-export function maskWord(s){
+function maskWord(s){
   s = String(s || "");
   if (!s) return "";
   if (s.length <= 2) return s.slice(0, 1) + "*";
@@ -186,7 +186,7 @@ export function renderAccounts(items, total){
   translateDom(tb);
 }
 
-export function updateAcctPager(total){
+function updateAcctPager(total){
   var info = $("#acctInfo"), prev = $("#acctPrev"), next = $("#acctNext");
   if (!info || !prev || !next) return;
   var pages = Math.max(1, Math.ceil(total / ui.acctPageSize));

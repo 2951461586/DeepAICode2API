@@ -19,6 +19,22 @@ import (
 	"deepaicode2api/internal/store"
 )
 
+type openModelReq struct {
+	path     string
+	body     []byte
+	affinity string
+	apiKey   string
+	stream   bool
+	rt       store.Runtime
+}
+
+type attemptOutcome struct {
+	resp      *http.Response
+	err       error
+	retrySame string
+	stop      bool
+}
+
 // openModel 在账号池上打开一次上游推理请求。
 //
 // 语义：
@@ -55,6 +71,9 @@ func (s *Server) openModel(ctx context.Context, path string, body []byte, affini
 		maxTries = acctTotal + 2
 	}
 
+	req := openModelReq{
+		path: path, body: body, affinity: affinity, apiKey: apiKey, stream: stream, rt: rt,
+	}
 	var (
 		lastErr error
 		used    *deepai.Account
@@ -62,13 +81,7 @@ func (s *Server) openModel(ctx context.Context, path string, body []byte, affini
 	// 会话粘性：同一会话优先回上次用过的号（前缀缓存 / 上游会话上下文都在那）。
 	// 首次尝试用粘性号；之后的重试默认换号，只有「瞬时故障」才同号再来一次。
 	prefer := s.Pool.StickyAccount(affinity)
-	// retrySame 非空表示下一轮优先重试这个号。
-	//
-	// 为什么值得多花一次重试：上游前缀缓存是**按账号（出口）分区**的，换号等于
-	// 整段上下文重新冷启动。线上 2026-11-27 的日志里能直接看到代价——同一段
-	// 130+ 条消息的会话，命中率稳定在 98~100%，唯独换号那两次是 0%。
-	// 只对「账号本身没问题、链路瞬时坏了」的错误生效（见 sameAccountRetryable）；
-	// 429 / 403 / 400 是账号级或请求级语义，同号重试只会白等。
+	// retrySame 非空表示下一轮优先重试这个号（见 sameAccountRetryable）。
 	retrySame := ""
 	sameRetried := make(map[string]bool, 1)
 	deadline := time.Now().Add(s.admissionWait)
@@ -102,189 +115,181 @@ func (s *Server) openModel(ctx context.Context, path string, body []byte, affini
 			i--
 			continue
 		}
-		// 额度快照过旧时顺手异步刷新：只刷新「已经探过、但结果过期」的账号，
-		// 不在热点路径上给从未探测的号新增上游请求（那些交给入池复探 / 后台守护）。
-		if acct.Theos != nil && poolsvc.NeedsRefresh(acct, time.Now(), quotaStaleAfter) {
-			s.Pool.ProbeAsync(acct)
-		}
 		used = acct
-
-		client := s.clientFor(acct)
-		// 与桌面端一致：推理前先补签到（仅在挑战过期 / 未回传时才会真的发请求）。
-		//
-		// 这是**同步**调用：最坏占掉 checkInAttemptTimeout（10s）的推理延迟。
-		// 没不能改异步：nonce 回传是上游判定「真实客户端」的依据，先发聊天再补
-		// 签到会让那次请求落到替身分支（见 docs/recon.md §5.1）。失败不影响本次
-		// 推理，但「慢」是用户能感知的，所以超过阈值留一条日志（之前这笔等待
-		// 在任何日志里都看不到）。
-		if path == deepai.PathChat || path == deepai.PathResponses {
-			outcome := client.EnsureCheckIn(ctx, acct)
-			s.metrics.ObserveCheckIn(outcome.Attempted, outcome.Waited, checkInSlowWarn, outcome.TimedOut)
-			if outcome.Attempted && outcome.Waited >= checkInSlowWarn {
-				logx.Warn("签到阻塞了推理请求", "account", acctLabel(acct), "ms", outcome.Waited.Milliseconds(), "timed_out", outcome.TimedOut)
-			}
+		out := s.tryOpenAccount(ctx, acct, req, sameRetried)
+		if out.resp != nil {
+			return out.resp, acct, nil
 		}
-		resp, err := client.OpenModel(ctx, acct, path, body, affinity)
-		if err != nil {
-			s.Pool.Release(acct.ID)
-			lastErr = err
-			s.metrics.ObserveUpstreamError(path, "transport", 0)
-			// 拿不到响应：出口最可能是元凶（线上 2026-11-22 全是代理侧 504/EOF）。
-			// 记一次出口失败，后续调度会优先换出口；拿到响应就清零。
-			s.noteProxyResult(acct, false)
-			s.Pool.MarkFailure(acct.ID, err)
-			if ctx.Err() != nil {
-				break
-			}
-			// 传输层失败（连不上 / 断流）不等于号坏了：同号再试一次，代价是
-			// 一次往返，收益是整段前缀缓存不用重建。每个号本轮最多一次。
-			if !sameRetried[acct.ID] {
-				sameRetried[acct.ID] = true
-				retrySame = acct.ID
-			}
-			continue
+		lastErr = out.err
+		if out.stop {
+			return nil, acct, out.err
 		}
-
-		if resp.StatusCode/100 == 2 {
-			s.noteProxyResult(acct, true)
-			s.Pool.MarkResult(acct.ID, true, "")
-			s.Pool.BindSticky(affinity, acct.ID)
-			resp.Body = s.holdResponseBody(resp.Body, acct.ID, stream, rt)
-			return resp, acct, nil
-		}
-
-		payload, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-		_ = resp.Body.Close()
-		if readErr != nil {
-			s.Pool.Release(acct.ID)
-			lastErr = readErr
-			s.Pool.MarkFailure(acct.ID, readErr)
-			continue
-		}
-		httpErr := &deepai.HTTPError{Op: "上游推理", Status: resp.StatusCode, Body: payload}
-		// 出口级拒绝：
-		//   1. HTML 错误页（WAF / 代理网关 403/502）；
-		//   2. 401 not_available（上游判当前出口 IP 为 VPN / 地区不可用）。
-		// 这两类都是**出口问题**而非账号坏了：记出口冷却（供 PickAvoiding 排到末尾）、
-		// 摘掉会话粘性、不把无辜账号标 error，直接换其他出口的账号重试。
-		exitBlocked := looksLikeHTML(payload) || httpErr.NotAvailable()
-		s.noteProxyResult(acct, !exitBlocked)
-
-		if proxyKey(acct) != "" && exitBlocked {
-			s.Pool.Release(acct.ID)
-			s.Pool.DropSticky(affinity, acct.ID)
-			s.metrics.ObserveUpstreamError(path, httpErr.Code(), httpErr.Status)
-			logx.Warn("出口被上游拒绝（WAF/VPN），已冷却该出口",
-				"account", acctLabel(acct), "proxy", proxy.ProxyLabel(acct.Proxy), "code", httpErr.Code(), "status", httpErr.Status)
-			lastErr = httpErr
-			continue
-		}
-
-		// 上游 0.3.19 对请求体做了形状校验（400 + "This request is not one
-		// DeepAI Code sends."）。用桌面端字段白名单 + 补 system 消息同号重试一次。
-		if httpErr.BodyRejected() && path == deepai.PathChat {
-			s.markShapeNeeded(apiKey)
-			if alt, ok := gateway.ChatBodyFallback(body, ""); ok {
-				s.metrics.AddFallback()
-				log.Printf("[upstream] 请求体被拒，按桌面端形状重试：account=%s", acctLabel(acct))
-				if retry, err2 := client.OpenModel(ctx, acct, path, alt, affinity); err2 == nil {
-					if retry.StatusCode/100 == 2 {
-						s.Pool.MarkResult(acct.ID, true, "")
-						s.Pool.BindSticky(affinity, acct.ID)
-						retry.Body = s.holdResponseBody(retry.Body, acct.ID, stream, rt)
-						return retry, acct, nil
-					}
-					payload2, _ := io.ReadAll(io.LimitReader(retry.Body, 4<<20))
-					_ = retry.Body.Close()
-					if len(payload2) > 0 {
-						payload = payload2
-						httpErr = &deepai.HTTPError{Op: httpErr.Op, Status: retry.StatusCode, Body: payload2}
-					}
-				} else {
-					log.Printf("[upstream] 形状回退重试失败：account=%s err=%v", acctLabel(acct), err2)
-				}
-			}
-		}
-		s.Pool.Release(acct.ID)
-		s.metrics.ObserveUpstreamError(path, httpErr.Code(), httpErr.Status)
-
-		action := classifyUpstreamError(httpErr)
-		// 上游 5xx（502 unexpected EOF / 503 / 504）多半是边缘与上游之间的一次
-		// 抖动，账号本身还能用：先在同一个号上重试一次保前缀缓存，再谈换号。
-		if action == actRetryOther && sameAccountRetryable(httpErr) && !sameRetried[acct.ID] {
-			sameRetried[acct.ID] = true
-			s.Pool.MarkFailure(acct.ID, httpErr)
-			lastErr = httpErr
-			if ctx.Err() != nil {
-				break
-			}
-			retrySame = acct.ID
-			continue
-		}
-
-		switch action {
-		// 邮箱未验证：账号登录态无效，换号也救不了它。
-		// 标记后继续试下一个号（下次 /theos 成功会自动解封）；
-		// 不要把它当普通 403 反复重试。
-		case actBlockAndRetry:
-			s.Pool.DropSticky(affinity, acct.ID)
-			s.Pool.Block(acct.ID, blockedReason(httpErr))
-			lastErr = httpErr
-			continue
-		// 账号级策略拦截：记 blocked 后直接回传（下一次请求调度会跳过它）。
-		case actBlockAndReturn:
-			s.Pool.DropSticky(affinity, acct.ID)
-			s.Pool.Block(acct.ID, blockedReason(httpErr))
-			return nil, acct, httpErr
-		// 缺机器指纹 / 请求本身的问题：换号没用，直接回传。
-		case actReturn:
-			return nil, acct, httpErr
-		// 形状被拒：上面已经补形状重试过一次（仍失败说明补了也不行）。
-		case actShapeFallback:
-			return nil, acct, httpErr
-		// 车道不对：先借账号凭据打 /models 探一次，命中新车道就换道重试；
-		// 仍在冷却期 / 探测失败时把 426 原样交给调用方（提示升级网关）。
-		case actProbeLane:
-			before := s.CurrentLane()
-			if lane, lerr := s.RefreshLane(ctx); lerr == nil && lane != "" && lane != before {
-				lastErr = httpErr
-				continue
-			}
-			return nil, acct, httpErr
-		// 当日额度用完：标记到 refresh_at，换号；同一账号不再白撞 403。
-		case actQuotaExhausted:
-			until := httpErr.QuotaResetAt(quotaExhaustedFallback, time.Now())
-			s.Pool.DropSticky(affinity, acct.ID)
-			s.Pool.MarkQuotaExhausted(acct.ID, until)
-			logx.Warn("账号当日额度用完", "account", acctLabel(acct), "until", until.Format(time.RFC3339))
-			lastErr = httpErr
-			continue
-		// 容量拒绝：池里还有空槽就立刻换号（粘性由 X-Session-Affinity 保证，
-		// 不需要在同一个号上干等）；整池都满了才按 Retry-After 等一次。
-		case actWaitCapacity:
-			lastErr = httpErr
-			if s.Pool.HasFree() {
-				continue
-			}
-			wait := deepai.RetryAfter(resp, 2*time.Second)
-			select {
-			case <-time.After(wait):
-			case <-ctx.Done():
-				return nil, acct, ctx.Err()
-			}
-			continue
-		}
-
-		lastErr = httpErr
-		s.Pool.MarkFailure(acct.ID, httpErr)
-		if ctx.Err() != nil {
-			break
-		}
+		retrySame = out.retrySame
 	}
 	if lastErr == nil {
 		lastErr = s.noAccountError()
 	}
 	return nil, used, lastErr
+}
+
+// tryOpenAccount 在已占槽的单个账号上执行一次上游请求：按需签到、发请求、处理出口级拒绝/
+// 形状回退与错误分类。返回 resp 非空时由调用方持有槽位并在关闭 Body 时归还；其余路径均已释放槽位。
+func (s *Server) tryOpenAccount(ctx context.Context, acct *deepai.Account, req openModelReq, sameRetried map[string]bool) attemptOutcome {
+	// 额度快照过旧时顺手异步刷新：只刷新「已经探过、但结果过期」的账号，
+	// 不在热点路径上给从未探测的号新增上游请求（那些交给入池复探 / 后台守护）。
+	if acct.Theos != nil && poolsvc.NeedsRefresh(acct, time.Now(), quotaStaleAfter) {
+		s.Pool.ProbeAsync(acct)
+	}
+
+	client := s.clientFor(acct)
+	// 与桌面端一致：推理前先补签到（仅在挑战过期 / 未回传时才会真的发请求）。
+	//
+	// 这是**同步**调用：最坏占掉 checkInAttemptTimeout（10s）的推理延迟。
+	// 不能改异步：nonce 回传是上游判定「真实客户端」的依据，先发聊天再补
+	// 签到会让那次请求落到替身分支（见 docs/recon.md §5.1）。失败不影响本次
+	// 推理，但「慢」是用户能感知的，所以超过阈值留一条日志。
+	if req.path == deepai.PathChat || req.path == deepai.PathResponses {
+		outcome := client.EnsureCheckIn(ctx, acct)
+		s.metrics.ObserveCheckIn(outcome.Attempted, outcome.Waited, checkInSlowWarn, outcome.TimedOut)
+		if outcome.Attempted && outcome.Waited >= checkInSlowWarn {
+			logx.Warn("签到阻塞了推理请求", "account", acctLabel(acct), "ms", outcome.Waited.Milliseconds(), "timed_out", outcome.TimedOut)
+		}
+	}
+	resp, err := client.OpenModel(ctx, acct, req.path, req.body, req.affinity)
+	if err != nil {
+		s.Pool.Release(acct.ID)
+		s.metrics.ObserveUpstreamError(req.path, "transport", 0)
+		// 拿不到响应：出口最可能是元凶（线上 2026-11-22 全是代理侧 504/EOF）。
+		// 记一次出口失败，后续调度会优先换出口；拿到响应就清零。
+		s.noteProxyResult(acct, false)
+		s.Pool.MarkFailure(acct.ID, err)
+		if ctx.Err() != nil {
+			return attemptOutcome{err: err, stop: true}
+		}
+		// 传输层失败（连不上 / 断流）不等于号坏了：同号再试一次保前缀缓存（每个号本轮最多一次）。
+		if !sameRetried[acct.ID] {
+			sameRetried[acct.ID] = true
+			return attemptOutcome{err: err, retrySame: acct.ID}
+		}
+		return attemptOutcome{err: err}
+	}
+
+	if resp.StatusCode/100 == 2 {
+		s.noteProxyResult(acct, true)
+		s.Pool.MarkResult(acct.ID, true, "")
+		s.Pool.BindSticky(req.affinity, acct.ID)
+		resp.Body = s.holdResponseBody(resp.Body, acct.ID, req.stream, req.rt)
+		return attemptOutcome{resp: resp}
+	}
+
+	payload, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	_ = resp.Body.Close()
+	if readErr != nil {
+		s.Pool.Release(acct.ID)
+		s.Pool.MarkFailure(acct.ID, readErr)
+		return attemptOutcome{err: readErr}
+	}
+	httpErr := &deepai.HTTPError{Op: "上游推理", Status: resp.StatusCode, Body: payload}
+	// 出口级拒绝：
+	//   1. HTML 错误页（WAF / 代理网关 403/502）；
+	//   2. 401 not_available（上游判当前出口 IP 为 VPN / 地区不可用）。
+	// 这两类都是**出口问题**而非账号坏了：记出口冷却（供 PickAvoiding 排到末尾）、
+	// 摘掉会话粘性、不把无辜账号标 error，直接换其他出口的账号重试。
+	exitBlocked := looksLikeHTML(payload) || httpErr.NotAvailable()
+	s.noteProxyResult(acct, !exitBlocked)
+
+	if proxyKey(acct) != "" && exitBlocked {
+		s.Pool.Release(acct.ID)
+		s.Pool.DropSticky(req.affinity, acct.ID)
+		s.metrics.ObserveUpstreamError(req.path, httpErr.Code(), httpErr.Status)
+		logx.Warn("出口被上游拒绝（WAF/VPN），已冷却该出口",
+			"account", acctLabel(acct), "proxy", proxy.ProxyLabel(acct.Proxy), "code", httpErr.Code(), "status", httpErr.Status)
+		return attemptOutcome{err: httpErr}
+	}
+
+	// 上游 0.3.19 对请求体做了形状校验（400 + "This request is not one
+	// DeepAI Code sends."）。用桌面端字段白名单 + 补 system 消息同号重试一次。
+	if httpErr.BodyRejected() && req.path == deepai.PathChat {
+		s.markShapeNeeded(req.apiKey)
+		if alt, ok := gateway.ChatBodyFallback(req.body, ""); ok {
+			s.metrics.AddFallback()
+			log.Printf("[upstream] 请求体被拒，按桌面端形状重试：account=%s", acctLabel(acct))
+			if retry, err2 := client.OpenModel(ctx, acct, req.path, alt, req.affinity); err2 == nil {
+				if retry.StatusCode/100 == 2 {
+					s.Pool.MarkResult(acct.ID, true, "")
+					s.Pool.BindSticky(req.affinity, acct.ID)
+					retry.Body = s.holdResponseBody(retry.Body, acct.ID, req.stream, req.rt)
+					return attemptOutcome{resp: retry}
+				}
+				payload2, _ := io.ReadAll(io.LimitReader(retry.Body, 4<<20))
+				_ = retry.Body.Close()
+				if len(payload2) > 0 {
+					httpErr = &deepai.HTTPError{Op: httpErr.Op, Status: retry.StatusCode, Body: payload2}
+				}
+			} else {
+				log.Printf("[upstream] 形状回退重试失败：account=%s err=%v", acctLabel(acct), err2)
+			}
+		}
+	}
+	s.Pool.Release(acct.ID)
+	s.metrics.ObserveUpstreamError(req.path, httpErr.Code(), httpErr.Status)
+
+	action := classifyUpstreamError(httpErr)
+	// 上游 5xx（502 unexpected EOF / 503 / 504）多半是边缘与上游之间的一次
+	// 抖动，账号本身还能用：先在同一个号上重试一次保前缀缓存，再谈换号。
+	if action == actRetryOther && sameAccountRetryable(httpErr) && !sameRetried[acct.ID] {
+		sameRetried[acct.ID] = true
+		s.Pool.MarkFailure(acct.ID, httpErr)
+		if ctx.Err() != nil {
+			return attemptOutcome{err: httpErr, stop: true}
+		}
+		return attemptOutcome{err: httpErr, retrySame: acct.ID}
+	}
+
+	switch action {
+	// 邮箱未验证：账号登录态无效，换号也救不了它；标记后继续试下一个号。
+	case actBlockAndRetry:
+		s.Pool.DropSticky(req.affinity, acct.ID)
+		s.Pool.Block(acct.ID, blockedReason(httpErr))
+		return attemptOutcome{err: httpErr}
+	// 账号级策略拦截：记 blocked 后直接回传（下一次请求调度会跳过它）。
+	case actBlockAndReturn:
+		s.Pool.DropSticky(req.affinity, acct.ID)
+		s.Pool.Block(acct.ID, blockedReason(httpErr))
+		return attemptOutcome{err: httpErr, stop: true}
+	// 缺机器指纹 / 请求本身的问题 / 形状回退仍被拒：直接回传。
+	case actReturn, actShapeFallback:
+		return attemptOutcome{err: httpErr, stop: true}
+	// 车道不对：先借账号凭据打 /models 探一次，命中新车道就换道重试。
+	case actProbeLane:
+		before := s.CurrentLane()
+		if lane, lerr := s.RefreshLane(ctx); lerr == nil && lane != "" && lane != before {
+			return attemptOutcome{err: httpErr}
+		}
+		return attemptOutcome{err: httpErr, stop: true}
+	// 当日额度用完：标记到 refresh_at，换号；同一账号不再白撞 403。
+	case actQuotaExhausted:
+		until := httpErr.QuotaResetAt(quotaExhaustedFallback, time.Now())
+		s.Pool.DropSticky(req.affinity, acct.ID)
+		s.Pool.MarkQuotaExhausted(acct.ID, until)
+		logx.Warn("账号当日额度用完", "account", acctLabel(acct), "until", until.Format(time.RFC3339))
+		return attemptOutcome{err: httpErr}
+	// 容量拒绝：池里还有空槽就立刻换号；整池都满了才按 Retry-After 等一次。
+	case actWaitCapacity:
+		if s.Pool.HasFree() {
+			return attemptOutcome{err: httpErr}
+		}
+		wait := deepai.RetryAfter(resp, 2*time.Second)
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return attemptOutcome{err: ctx.Err(), stop: true}
+		}
+		return attemptOutcome{err: httpErr}
+	}
+
+	s.Pool.MarkFailure(acct.ID, httpErr)
+	return attemptOutcome{err: httpErr, stop: ctx.Err() != nil}
 }
 
 // checkInSlowWarn 是「签到阻塞推理」的告警阈值。

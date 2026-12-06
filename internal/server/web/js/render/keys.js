@@ -8,7 +8,7 @@ import { keyOp, keySetGroup, keyReveal } from '../actions.js';
 import { confirmDialog, promptDialog, secretDialog } from '../dialog.js';
 import { toast } from '../ui.js';
 
-export function keyMenu(k){
+function keyMenu(k){
   var m = menuToggle("操作");
   m.addEventListener("click", function(ev){
     ev.stopPropagation();

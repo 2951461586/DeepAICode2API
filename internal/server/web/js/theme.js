@@ -11,7 +11,7 @@ const THEME_KEY = "deepaicode2api_theme";
 const SIDE_KEY = "deepaicode2api_sidebar";
 
 // applyTheme 切换主题并同步图标 / 文案。
-export function applyTheme(mode) {
+function applyTheme(mode) {
   document.documentElement.setAttribute("data-theme", mode);
   var moon = $("#themeIconMoon"), sun = $("#themeIconSun"), label = $("#themeLabel");
   // 用 class 而不是 style.display：HTML 里已改成 .hidden 工具类（CSP 禁止内联样式）。

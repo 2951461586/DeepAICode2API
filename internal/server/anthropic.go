@@ -105,11 +105,7 @@ func (s *Server) streamAnthropic(w http.ResponseWriter, r *http.Request, payload
 	sw := newSSEWriter(w)
 
 	msgID := "msg_" + deepai.RandomHex(12)
-	send := func(event string, v any) {
-		if raw := jsonEvent(v); raw != nil {
-			sw.event(event, raw)
-		}
-	}
+	send := sw.sendJSON
 
 	send("message_start", map[string]any{
 		"type": "message_start",

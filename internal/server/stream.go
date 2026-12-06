@@ -173,6 +173,12 @@ func (s *sseWriter) event(name string, raw []byte) {
 	s.flush()
 }
 
+func (s *sseWriter) sendJSON(event string, v any) {
+	if raw := jsonEvent(v); raw != nil {
+		s.event(event, raw)
+	}
+}
+
 func (s *sseWriter) done() {
 	_, _ = s.w.Write([]byte("data: [DONE]\n\n"))
 	s.flush()

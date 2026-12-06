@@ -206,3 +206,16 @@ NSIS 解包目录与 asar 解包副本；`deepai-code-desktop-updater` 缓存与
 4. **后台签到预热感知出口拒绝**（`internal/server/warmcheckin.go`）：`WarmCheckIns` 收到 `401 not_available` 或 WAF HTML 错误页时提前冷却该出口（不标账号 error）；当本次确实经专属出口发出并成功时解除冷却。
 
 **验证**：新增 `TestProxyClientCachePrunesRetiredExits`、`TestWarmCheckInsCoolsNotAvailableExit`，扩展 `TestRuntimeConfigIsPulled`（真实独立代理客户端拉取 `applyLane`）与 `TestStateForLazilyInitializes`（8 协程零值并发 `-race`）；`scripts/lint.sh`、`scripts/coverage-gate.sh`（22/22）与 `go test -race ./internal/deepai ./internal/server` 全绿。
+
+## 121. 2026-12-06 代码审计 P2 四项收口（v0.2.5）
+
+**背景**：紧接 P1 收口，落地代码审计中 4 项可读性与对称性整理（零外部行为变化）。
+
+**改动**：
+
+1. **拆分 `openModel` 单次尝试**（`internal/server/upstream.go`）：256 行外循环拆成 `openModel`（预检 + 选号 / 排队 / 重试编排）与 `tryOpenAccount`（单账号执行：签到 / 发请求 / 出口级拒绝 / 形状回退 / 错误分类）。
+2. **Responses 流式翻译器迁入 `internal/gateway`**（`internal/gateway/responses_stream.go` + `responses_stream_test.go`，删除 `internal/server/responses_stream.go`）：与 `AnthropicBlockWriter` 对称，改为接收 `send func(event string, v any)` 回调并复用 `gateway.newID`（零新依赖），同时在 `sseWriter` 补 `sendJSON` 供 `anthropic.go` 与 `responses.go` 共用，顺手删掉只写不读的 `finishReason` 字段。
+3. **收窄前端控制台导出面**（`internal/server/web/js/{overview,table,theme,actions}.js`、`render/{accounts,keys}.js`）：移除 8 处仅文件内调用的冗余 `export`（`renderRuntime` / `rowMenu` / `maskEmail` / `maskWord` / `updateAcctPager` / `keyMenu` / `cmpVal` / `applyTheme`），并给测试专用导出 `finishCheckin` 补明注释。
+4. **修正 `proxyEgressKey` 注释口径**（`internal/server/admin_actions.go`）：写明 `u.Host` 保留完整主机名（含 URnetwork 子域名 token）与端口，不会把同 edge:port 下的不同隧道误合并。
+
+**验证**：`scripts/lint.sh`（含前端 ESM 语法 / `console-smoke.mjs`）、22 包 `scripts/coverage-gate.sh` 与 `go test -race ./internal/gateway ./internal/server` 全绿。

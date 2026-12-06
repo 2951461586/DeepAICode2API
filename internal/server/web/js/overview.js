@@ -97,7 +97,7 @@ function runtimeItem(label, value, sub, cls) {
 // 数据来自 /admin/api/overview 的 latency / checkin / fallback_total /
 // upstream_errors（进程内直方图，重启清零）。缺字段时整卡退化为占位，
 // 不让旧后端版本把概览页打空。
-export function renderRuntime(d) {
+function renderRuntime(d) {
   var box = $("#runtimeBody");
   if (!box) return;
   box.textContent = "";

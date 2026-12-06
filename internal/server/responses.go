@@ -261,8 +261,8 @@ func (s *Server) streamResponsesAsChat(w http.ResponseWriter, r *http.Request, c
 	defer resp.Body.Close()
 
 	sw := newSSEWriter(w)
-	gen := newResponsesStreamGen(sw, rl.model)
-	gen.created()
+	gen := gateway.NewResponsesStreamWriter(rl.model, sw.sendJSON)
+	gen.Created()
 
 	var (
 		usage  gateway.Usage
@@ -272,29 +272,25 @@ func (s *Server) streamResponsesAsChat(w http.ResponseWriter, r *http.Request, c
 		if u := gateway.ParseUsage(chunk["usage"]); u.TotalTokens > 0 || u.Cost > 0 {
 			usage = u
 		}
-		d, finish := chatChunkDelta(chunk)
+		d, _ := chatChunkDelta(chunk)
 		if d.Reasoning != "" {
-			gen.reasoning(d.Reasoning)
+			gen.Reasoning(d.Reasoning)
 			outLen += len([]rune(d.Reasoning))
 		}
 		if d.Content != "" {
-			gen.textDelta(d.Content)
+			gen.TextDelta(d.Content)
 			outLen += len([]rune(d.Content))
 		}
 		for _, tc := range d.ToolCalls {
-			gen.toolCall(tc.Index, tc.ID, tc.Name, tc.Args)
-		}
-		if finish != "" {
-			gen.finishReason = finish
+			gen.ToolCall(tc.Index, tc.ID, tc.Name, tc.Args)
 		}
 		return true
 	})
 
 	if streamErr != nil {
-		gen.fail(streamErr)
+		gen.Fail(streamErr)
 	} else {
-		gen.complete(usage)
-		s.rememberResponse(turn, gen.finalResponse)
+		s.rememberResponse(turn, gen.Complete(usage))
 	}
 	rl.done(outLen, usage, streamErr)
 }
