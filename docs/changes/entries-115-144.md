@@ -237,3 +237,43 @@ NSIS 解包目录与 asar 解包副本；`deepai-code-desktop-updater` 缓存与
 2. 同步测试锚点（`internal/deepai/client_test.go`、`internal/server/{lane,protocol_fixes}_test.go`、`internal/observe/metrics_test.go`）与文档（`README.md` / `README.en.md` / `docs/{protocol,config,deploy,limitations,changes}.md`）。
 
 **验证**：全量 `go test ./...`、`scripts/lint.sh`、`scripts/coverage-gate.sh` 全绿；`v0.2.6` 打包部署到 `liziai`，`/healthz` `lane=9 / lane_compiled=9 / lane_upstream=9 / lane_drift=0`、`ready=12`、公网 chat `200`。
+
+## 123. 2026-12-08 出口池定时自愈 + 0.3.58 本机升级与 recon 补块（无协议变更，v0.2.6 之后）
+
+**触发**：例行扫描（`latest.yml` 仍 0.3.58，协议面无需同步）后按要求做两件事：① 本机桌面端补到
+0.3.58 并把 recon 缺的复核块补上；② 线上出口质量退化（6 小时里 208 次签到 182 次 blocked、91 次
+`not_available` 出口冷却）→ 重筛出口，并把重筛做成定时任务。
+
+**0.3.58 本机升级与 recon**：`latest.yml` x64 sha512 与下载包逐字节一致（`tb1AjFi9…`，593,769,576 B），
+Authenticode `Valid`（`CN="Deep AI, Inc"`）；`/S` 静默安装 171 s，装完 `app.asar` / `server.asar` /
+`t3-resource-monitor.exe`（sha256 `2396752c…` / `fe2225a8…` / `af2940d4…`）与安装包内 `app-64.7z`
+解出的文件逐字节一致；`package.json` 0.3.58（`t3codeCommitHash: f6113cd46649`）。补进 `docs/recon.md`
+的复核块是本轮新验的硬数据：`binCli` 12,162,751 → **12,853,033 B**（`binCli-DOPKxloe.mjs`，与 0.3.57
+的「同尺寸轮」不同）、装好的 `binCli` 里 `DEEPAI_LANE_HEADERS = { "X-DeepAI-Code-Theos": "9", … }`、
+6 个 `X-DeepAI-Code-*` 头齐全、顶层 `openai-completions.js` 指纹仍 `f0dd1d008d6c926d`。安装包与解包目录
+（2.6 GB）与 updater 缓存 `installer.exe`（567 MB）已清。
+
+**出口重筛（URnetwork）**：`unique_exit` + `exit_class=residential` 在 48 个国家全部 `no_unique_supply`
+（住宅级粘性 IP 依旧没有供给）；既有 58 个 client 按车道 9 全量复筛只剩 3 条 200，159 次 `rotate-exit`
+**0 命中**；新建共享隧道约 60 条命中率 ~1/8。关键教训：**curl 筛出来的出口 ≠ 网关实拿的出口**
+（共享隧道每次新连接可能落不同 IP），所以判定必须走网关自身路径 —— 用
+`POST /admin/api/checkin {"id":…}` 逐号验。首轮 4 条出口按网关路径只有 7/12，剔掉两条翻车的重分配后
+**12/12**；最终池子 3 条 × 4 号。生产同时把 `PROXY_POOL` 换成 **`PROXY_POOL_FILE=/etc/deepaicode2api.pool.txt`**
+（mtime 热重载，改池不再需要重启）。
+
+**出口池自愈（新脚本 `scripts/pool-heal.py` + systemd timer）**：每 30 分钟一轮 —
+① 用网关路径判死（每条出口取 2 个号探，两个都失败且错误属出口类才算死；失败是「直连撞 DNS 污染」
+的 `dial tcp 31.13/108.160/173.252…` 时先等 20 s 复探，实测救回过 1 次误杀）；
+② 清理：无主死出口从池里摘掉并删 UR client，池外孤儿 client 每轮开头清（UR 计划上限按 active proxy 算，
+垃圾会挡住增补）；
+③ 增补：`rotate-exit` → 新建候选（最多 20 次，curl 预筛 + 分配真号走网关复验）→ 都不成把号挪到最闲出口；
+④ 池子少于 `POOL_TARGET`（默认 3）时增补一条并用真号验，失败回滚。
+只原子写池文件，不重启、不打断在途请求；单实例锁 25 分钟陈旧自愈。验证过三条分支：健康（3–5 s 结束）、
+无主死出口（插假 URL 一轮清掉并恢复原池）、池外 client 清理（删掉 1:1 实验遗留 2 条）。
+
+**落地**：`deepaicode2api-poolheal.timer`（`OnCalendar=*:05/30`）+ `.service`（oneshot，15 min 超时），
+`/root/pool_heal.py` 是 `scripts/pool-heal.py` 的部署拷贝。切换后 `/healthz` `ready=12 / quota_fresh=12 /
+lane=9 / lane_drift=0`，9 分钟窗口 20×200 且 **0 次** `not_available` 冷却。
+
+**遗留**：共享住宅隧道的出口 IP 会漂（实测 ro/hk 两条 30–60 分钟就翻），timer 只能「发现即换」，
+拿不到粘性 IP；探测未通过时退直连撞 DNS 污染这条是网关代码面的既有行为，本轮未改。

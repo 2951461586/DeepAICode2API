@@ -6,6 +6,30 @@
 
 > 抓包时间：应用版本 **0.3.20**（车道 4，2026-11-07 发布）。
 >
+> **2026-12-06 复核到 0.3.58（`releaseDate` 2026-12-06T05:48:49.860Z；mac 05:39:48Z / linux 05:43:52Z）：唯一协议变更是车道 8 → 9 与 `AppVersion`，其余 6 个核心头、端点集合、`X-DeepAI-Code-Proof`、心跳、机器指纹、顶层 `openai-completions.js` 全部逐字符相同。**
+> 官方 `latest.yml`：x64 `sha512` = `tb1AjFi9…`（593,769,576 B）、arm64 `sha512` = `mCXslzSE…`（572,212,600 B），
+> Linux `.deb` `u5hIUD2Je/…`（172,258,120 B）；下载包 sha512 与 `latest.yml` 逐字节一致，Authenticode `Valid`（`CN="Deep AI, Inc"`）。
+> `app.asar` 的 `package.json` 为 0.3.58（`t3codeCommitHash: f6113cd46649`）。
+> 本机 0.3.57 → **0.3.58** 静默安装 171 s，装完 `app.asar` / `server.asar` / `t3-resource-monitor.exe`
+> （sha256 `2396752c…` / `fe2225a8…` / `af2940d4…`）与安装包内 `app-64.7z` 解出的文件 **sha256 逐字节一致**。
+>
+> | 复核项 | 0.3.57 | 0.3.58 |
+> | --- | --- | --- |
+> | `app.asar` | 36,138,139 B / 2,386 条目 | **36,141,118 B / 2,386 条目** |
+> | `server.asar` | 299,240,637 B / 29,150 条目 | **271,724,832 B / 26,699 条目** |
+> | `binCli` | `binCli-WqHUqYio.mjs` 12,162,751 B | **`binCli-DOPKxloe.mjs` 12,853,033 B**（+690 KB，增长不落在 `src/deepai/*`：该段除车道字面量外零差异） |
+> | `DEEPAI_LANE_HEADERS` | `Theos:"8"` | **`Theos:"9"`**（`Instance` 仍是每进程 `randomBytes(16).hex`，6 个头字面量逐条相同） |
+> | 请求体构造器（顶层 `@earendil-works/pi-ai`） | `f0dd1d008d6c926d` / 65,294 B | **指纹与体积完全相同**；嵌套 `dsh-llm-pi-ai` 副本 64,433 B（只内联 reasoning 辅助函数，字段集合不变） |
+> | 原生 helper `t3-resource-monitor.exe` | sha256 `6c3ec81a…` | **`af2940d4…`**（`--attest` 一问一答形态未变） |
+>
+> 线上实测（2026-12-06）：上午 `/theos` 的 `lane_version` 抬到 `9`、开放 8 / 9 过渡窗口；
+> **15:45（0.3.58 发布后）收紧为仅 9 通过** —— 车道 7 / 8 / 10 的 `/deepai_code/models` 与 `/deepai_code/theos`
+> 均返 `426 lane_version_unsupported`，车道 9 的 `/chat/completions` 200。模型目录仍 **31 条**
+> （11 免费 / 20 付费，默认 `glm-5.3-flash`），逐 ID 与 0.3.57 零差异。
+> 2026-12-08 复验：本机装好的 0.3.58 `binCli` 内 `DEEPAI_LANE_HEADERS = { "X-DeepAI-Code-Theos": "9", … }`、
+> 6 个 `X-DeepAI-Code-*` 头字面量齐全、顶层构造器指纹仍是 `f0dd1d008d6c926d`；生产 `/healthz`
+> `lane=9 / lane_compiled=9 / lane_upstream=9 / lane_drift=0`、`ready=12`、`models=31`。
+>
 > **2026-12-05 复核到 0.3.57（`releaseDate` 2026-12-04T21:51:55Z）：客户端发出的请求逐字节不变（`binCli` 只有 chunk 名 / Sentry debugId / sourceMappingURL 三处变了）；上游 `/theos` 与 `/models` 的响应形状也未变，只有模型目录新增 3 条。**
 > 官方 `latest.yml`：x64 `sha512` = `iiKOoRVk…`（604,299,520 B）、arm64 `sha512` = `E5uKEwmK…`（582,719,568 B），
 > 下载包 sha512 与 `latest.yml` 逐字节一致。`app.asar` 的 `package.json` 为 0.3.57（`t3codeCommitHash: d102cc93bf4d`）。

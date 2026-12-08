@@ -72,6 +72,9 @@ sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，
   旧进程仍在、或二进制没换成功时也会 200；
 - 门禁失败会打印最近 20 行日志并自动 `install` 回滚副本，再退出 1；
 - 可覆盖：`DEPLOY_HOST` / `BIN_PATH` / `SERVICE` / `HEALTH_URL` / `KEEP_ROLLBACK` / `WAIT`。
+- **出口池自愈**：`scripts/pool-heal.py` 由 `deepaicode2api-poolheal.timer` 每 30 分钟跑一轮
+  （线上 `/root/pool_heal.py` 是它的拷贝）——用网关自身路径判死出口，再 `rotate-exit` / 新建候选 / 挪号；
+  只原子改写 `PROXY_POOL_FILE`（mtime 热重载），不重启服务。目标出口数用 `POOL_TARGET` 调，默认 3。
 
 > `X-DeepAI-Code-Theos: 9` 是当前客户端（0.3.58）的车道（0.3.52–0.3.57 是 8，0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
 > 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，2026-11-28 实测 7 已返回 426（仅 8 通过），

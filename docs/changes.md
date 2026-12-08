@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| 未发版（v0.2.6 之后） | 123 | 出口池定时自愈：`scripts/pool-heal.py` + systemd timer 每 30 分钟「网关路径判死 → rotate / 新建候选 / 挪号」，生产切 `PROXY_POOL_FILE` 热重载；附 0.3.58 本机升级与 recon 补块（`binCli` 12.85 MB、车道 9），重筛实测住宅级 `unique_exit` 零供给、curl 筛 ≠ 网关实拿 |
 | v0.2.6 | 122 | 客户端 0.3.58 同步与车道升至 9：官方三端更新源 13:48 发布 0.3.58，白盒复核 `DEEPAI_LANE_HEADERS` 从 8 抬至 9，其余 6 个头 / Proof / 心跳 / 机器指纹 / 端点 / `openai-completions.js` 零变更；上游 15:45 已关闭车道 8（仅 9 返 200），模型目录仍 31 条零差异 |
 | v0.2.5 | 121 | 代码审计 P2 四项收口：`openModel` 拆分出 `tryOpenAccount`、`ResponsesStreamWriter` 迁入 `internal/gateway` 与 Anthropic 对称并共用 `sw.sendJSON`、收窄前端 8 处冗余 `export`、校准 `proxyEgressKey` 注释 |
 | v0.2.4 | 120 | 代码审计 P1 四项收口：`proxyClientCache` 换池/删号后回收并关空闲连接、`applyLane` 去重收敛到 `Runtime` 拉取真源、`checkInStore` 值嵌入消除零值并发竞态、`WarmCheckIns` 感知 `401 not_available`/WAF 提前冷却出口 |
@@ -75,6 +76,7 @@
 
 #### 条目 115–144 → [`docs/changes/entries-115-144.md`](changes/entries-115-144.md)
 
+- 123 2026-12-08 出口池定时自愈（`scripts/pool-heal.py` + 30 分钟 timer，判死走网关路径）+ 0.3.58 本机升级与 recon 补块（无协议变更）
 - 122 2026-12-06 客户端 0.3.58 同步与车道 8 → 9（白盒复核其余协议面零变更，上游已关闭车道 8，模型目录仍 31 条）（v0.2.6）
 - 121 2026-12-06 代码审计 P2 四项收口：拆 `openModel` / `ResponsesStreamWriter` 迁入 `gateway` / 收窄前端导出 / 校准 `proxyEgressKey` 注释（v0.2.5）
 - 120 2026-12-06 代码审计 P1 四项收口：代理客户端回收 / `applyLane` 去推送 / `checkInStore` 值嵌入 / 后台预热冷却 `not_available`（v0.2.4）
