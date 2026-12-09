@@ -339,3 +339,17 @@ lane_drift=0`，且新增出口用真号走网关验过才落池。
 **再补一处副作用**：增补失败的那次探测会把被借用的号打成 `degraded`（`/healthz` 从 `ready=12`
 掉到 11，靠后台预热才慢慢洗回来）。回滚后对同一个号再签一次（`probe_account(donor)`）即可立即恢复，
 已加进 `topup()` 的失败分支。
+
+**出口供给再验（2026-12-09 16:00–16:35，用户给了 4 条候选 + 按国家扫 + rotate-exit）**：
+
+- 用户给的 4 条（`by-us-fmt-5-edge-0/7`）**`/theos` 与 `/chat/completions` 都返 `not_available`**；
+  出口 IP `104.207.63.195 / 151.123.177.246 / 151.123.177.112 / 151.123.178.106` 全部属
+  **AS200373 3xK Tech GmbH（托管机房）**，而池里那条能用的 `152.231.78.133` 是
+  **AS27651 ENTEL CHILE S.A.（住宅 ISP）** —— 上游的「VPN」判定基本等于「机房 ASN」。
+- 对这 4 条各 `rotate-exit` 3 次（12 个新 IP，`3xK` / `209.50.189.x` / `104.207.62.x`）**全 BLOCK**。
+- 按国家新建 12 条：`cl` **OK**（且每次都落到同一个 `152.231.78.133`）；`mx`（TOTAL PLAY）/ `vn`（Viettel）/
+  `ph`（PLDT）虽是住宅 ISP 也 BLOCK；`br` / `cr` 是机房；`ar` / `th` / `id` / `in` / `ke` 直接拿到
+  `AS38365 百度` 的 IP。→ **当前唯一干净的出口就是这条 CL 住宅对端，新建多少条都指向同一个 IP，
+  加池子不产生冗余**。
+- 顺带清掉探测留下的 13 个池外 UR client（UR 的 active proxy 数会挡增补），池文件仍 1 条；
+  12 个号手动签到一轮后 `/healthz` `ready=12 / quota_fresh=12 / degraded=0 / lane=9 / models=32`。
