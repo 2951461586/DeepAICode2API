@@ -205,6 +205,19 @@ def create_exit():
     return None
 
 
+def probe_settled(aid, tries=4, wait=12):
+    """探一个刚绑上的出口：网关对专属出口有后台预检，预检落缓存前会退直连
+    （本机直连撞 DNS 污染 → dial tcp 超时），所以第一次失败不能当结论。"""
+    err = ""
+    for i in range(tries):
+        ok, err = probe_account(aid)
+        if ok:
+            return True, ""
+        if i + 1 < tries:
+            time.sleep(wait)
+    return False, err
+
+
 def try_replace(url, ids):
     """处理一条有主死出口；返回 True 表示已换新/复活。"""
     urls_by_exit = [c for c in ur_clients() if ekey(c[2]) == ekey(url)]
@@ -226,7 +239,7 @@ def try_replace(url, ids):
         if new_url not in pool:
             write_pool(pool + [new_url])
         admin("/admin/api/accounts", {"action": "assign-proxy", "id": ids[0], "reassign": True})
-        ok, err = probe_account(ids[0])
+        ok, err = probe_settled(ids[0])
         if ok:
             kept = [u for u in read_pool() if ekey(u) != ekey(url)]
             if new_url not in kept:
@@ -252,14 +265,39 @@ def try_replace(url, ids):
     return False
 
 
+TOPUP_MARK = "/root/.pool_topup_fail"
+TOPUP_COOLDOWN = 3 * 3600  # 增补失败后的冷却：新建出口目前整批被上游判 not_available，
+                          # 没冷却的话每轮 30 分钟都要建/删 20 条 client
+
+
+def mark_topup_fail():
+    """记下增补失败时间；写不了只影响冷却，不影响本轮结果。"""
+    try:
+        with open(TOPUP_MARK, "w", encoding="utf-8") as f:
+            f.write(str(int(time.time())))
+    except OSError as e:
+        log("  写增补标记失败", e)
+
+
+def topup_cooling():
+    try:
+        return time.time() - os.path.getmtime(TOPUP_MARK) < TOPUP_COOLDOWN
+    except OSError:
+        return False
+
+
 def topup(by_exit):
     """池子少于 POOL_TARGET 时增补一条，并用真实账号走网关验。"""
     pool = read_pool()
     if len(pool) >= POOL_TARGET:
         return
+    if topup_cooling():
+        log("  增补冷却中（上次新建全部被上游拒）")
+        return
     cand = create_exit()
     if not cand:
         log("  增补失败（新建耗尽）")
+        mark_topup_fail()
         return
     new_url, cid = cand
     counts = {k: len(v) for k, v in by_exit.items() if v}
@@ -269,7 +307,7 @@ def topup(by_exit):
         log("  增补了出口但没有号可验")
         return
     admin("/admin/api/accounts", {"action": "assign-proxy", "id": donor, "reassign": True})
-    ok, err = probe_account(donor)
+    ok, err = probe_settled(donor)
     if ok:
         log("  增补成功", new_url.split(".")[0][-8:])
         return
@@ -277,6 +315,7 @@ def topup(by_exit):
     write_pool([u for u in read_pool() if u != new_url])
     admin("/admin/api/accounts", {"action": "assign-proxy", "id": donor, "reassign": True})
     ur_api("/network/remove-clients", {"client_ids": [cid]})
+    mark_topup_fail()
 
 
 def create_lock():
