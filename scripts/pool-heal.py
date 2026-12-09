@@ -315,6 +315,8 @@ def topup(by_exit):
     write_pool([u for u in read_pool() if u != new_url])
     admin("/admin/api/accounts", {"action": "assign-proxy", "id": donor, "reassign": True})
     ur_api("/network/remove-clients", {"client_ids": [cid]})
+    # 刚才那次探测把号打成了 degraded，回滚后再签一次把它洗回来。
+    probe_account(donor)
     mark_topup_fail()
 
 
