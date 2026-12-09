@@ -180,8 +180,15 @@ def write_pool(urls):
         return False
 
 
-def create_exit():
-    """新建一条共享隧道并预筛；返回 (url, client_id) 或 None。"""
+def exit_ip(url):
+    """取这条隧道的出口 IP（失败返回空串）：多国新建常落到同一个住宅对端，
+    这种「新 client 同一个 IP」不算增补，池子里多一条只会骗过 POOL_TARGET。"""
+    return sh(["curl", "-sS", "-m", "25", "-x", url, "https://api.ipify.org"], 30).strip()
+
+
+def create_exit(avoid=None):
+    """新建一条共享隧道并预筛；返回 (url, client_id) 或 None。
+    avoid 里是池子已在用的出口 IP（空串表示这次取不到，不参与比较）。"""
     for i in range(CREATE_TRIES):
         cc = COUNTRIES[(int(time.time()) + i * 7) % len(COUNTRIES)]
         r = ur_api(
@@ -199,7 +206,15 @@ def create_exit():
                 return None
             continue
         if curl_ok(url):
-            return url, r["client_id"]
+            ip = exit_ip(url)
+            # 取不到出口 IP 就判废：这种隧道一会儿挂一会儿通，进池只会让网关误以为增补成功
+            # （实测 2026-12-09：一条 cl 候选 probe_settled 过了，随后整条隧道 curl 超时、网关判 not_available）。
+            if not ip:
+                log("    候选取不到出口 IP")
+            elif avoid and ip in avoid:
+                log("    候选与池内出口同 IP", ip)
+            else:
+                return url, r["client_id"]
         ur_api("/network/remove-clients", {"client_ids": [r["client_id"]]})
         time.sleep(1)
     return None
@@ -231,8 +246,8 @@ def try_replace(url, ids):
                 log("    rotate 后复活", url.split(".")[0][-8:])
                 return True
             log("    rotate", i + 1, err[:50])
-    # 第二招：新建候选，走网关复验
-    cand = create_exit()
+    # 第二招：新建候选，走网关复验（避开池里其它出口已用的 IP）
+    cand = create_exit({exit_ip(u) for u in read_pool() if ekey(u) != ekey(url)} - {""})
     if cand:
         new_url, cid = cand
         pool = read_pool()
@@ -294,7 +309,7 @@ def topup(by_exit):
     if topup_cooling():
         log("  增补冷却中（上次新建全部被上游拒）")
         return
-    cand = create_exit()
+    cand = create_exit({exit_ip(u) for u in pool} - {""})
     if not cand:
         log("  增补失败（新建耗尽）")
         mark_topup_fail()

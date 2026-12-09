@@ -353,3 +353,26 @@ lane_drift=0`，且新增出口用真号走网关验过才落池。
   加池子不产生冗余**。
 - 顺带清掉探测留下的 13 个池外 UR client（UR 的 active proxy 数会挡增补），池文件仍 1 条；
   12 个号手动签到一轮后 `/healthz` `ready=12 / quota_fresh=12 / degraded=0 / lane=9 / models=32`。
+
+**出口供给再验之二（2026-12-09 17:24–18:00，手动跳过冷却 + 定向扫 + 去重修正）**：
+
+- **「只有 CL 干净」这句话要收回一半**：手动跑一轮 `topup` 补进一条 `tw` 隧道，出口 IP
+  `111.247.41.17` 属 **AS3462 Data Communication Business Group（HiNet 住宅）**，网关 `probe_settled`
+  通过、真号签到 200 —— 说明判定看的还是**出口 IP 的 ASN**，不是国家；`tw` 这条隧道只是恰好落在
+  HiNet 段上。定向复扫 8 国（`tw`→ArcNode / `vn`→VIET DIGITAL / `ph`→OCTOPUS / `mx`→Lumina /
+  `ro`→DIGI / `hk`→HGC / `br`→3xK / `co`→Lumina）**全 BLOCK**，即新建 client 落在住宅段的概率
+  仍接近抽奖，能把池子撑起来靠运气。
+- **同 IP 被当成新出口（脚本 bug）**：17:36 定时器轮又补一条 `cl`，出口 IP 与池内第一条**完全相同**
+  （`152.231.78.133`），但它被写进池文件当成第 3 条 —— `/healthz` 只数账号、看不出来，实际冗余仍是 1 条。
+- **隧道挂死也判「增补成功」（脚本 bug）**：去重后 17:47 又补一条 `cl`（`:7155`），`probe_settled`
+  那一瞬过了，随后整条隧道 `curl` 连 `example.com` 都 000、网关返回 `not_available` —— 假阳性。
+- **修法（`scripts/pool-heal.py`）**：`create_exit()` 新增 `avoid` 参数，候选除了过 `curl_ok` 预筛，
+  还要 ① 能用 `https://api.ipify.org` 取到**自己的出口 IP**（取不到直接判废，正是上面那条挂死隧道的形态），
+  ② 该 IP 不与池内已在用的 IP 重复（`topup` / `try_replace` 都传入，`try_replace` 排除自己那条）。
+  改完再跑一轮：20 次新建全被判废，日志诚实给出「增补失败（新建耗尽）」，池子停在 2 条 —— 不再假增补。
+- **池子布局**：`cl`（`152.231.78.133`，AS27651 ENTEL CHILE）+ `tw`（`111.247.41.17`，AS3462 HiNet），
+  12 个号按 6/6 摊开（`assign-proxy {"reassign":true}` 走 `ProxyPool.Next()` 轮询），UR 侧只留这 2 条
+  client（无孤儿，没有挡增补的垃圾）。清掉重复 IP 那条与挂死的 `:7155` 后，`checkin 12/12 ok`、
+  `/healthz` `ready=12 / degraded=0 / quota_fresh=12 / lane=9 / models=32`。
+- **遗留**：`tw` 这条的 IP 同样会漂，漂到被判 VPN 的段就退回单出口 —— 判死 / rotate 由 timer 兜，
+  但真冗余仍取决于供给（UR 之外的住宅供给是采购决策）。
