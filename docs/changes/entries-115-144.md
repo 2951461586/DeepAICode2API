@@ -309,3 +309,10 @@ cap 320k），目录值原样透传给客户端 —— 否则客户端会按 1M 
 **验证**：`go test ./...`、`scripts/lint.sh`、`scripts/coverage-gate.sh` 全绿；`python3 -m py_compile
 scripts/pool-heal.py` 通过，线上手动跑一轮把池子补回 `POOL_TARGET`，`/healthz` 保持 `ready=12 /
 lane_drift=0`，且新增出口用真号走网关验过才落池。
+
+**同轮追加：目录刷新 / 车道探测走的是直连（v0.2.8）**：上线 v0.2.7 后点「刷新模型目录」报
+`dial tcp 108.160.169.185:443: connect: connection timed out` —— `Server.RefreshModels` 与
+`Server.RefreshLane` 用的是全局客户端 `s.Up`（**不带账号出口**），其余所有上游调用早已改成
+`s.clientFor(acct)`。直连在 12-04 之后必撞 DNS 污染，所以线上目录一直停在 31 条（那份目录是直连
+还能通时拉的），车道值则是靠 `/theos` 响应的 `LaneHook` 兜着才对上 9。两处调用点改为
+`s.clientFor(acct)`，复用出口缓存与冷却逻辑（出口不可用时仍回退 `s.Up`，行为不变）。

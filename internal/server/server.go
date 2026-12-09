@@ -206,7 +206,7 @@ func (s *Server) RefreshModels(ctx context.Context) ([]deepai.Model, error) {
 	if acct == nil {
 		return nil, errors.New("上游 /models 需要 Api-Key：请先导入或添加一个账号再刷新目录")
 	}
-	models, def, err := s.Up.FetchModels(ctx, acct)
+	models, def, err := s.clientFor(acct).FetchModels(ctx, acct)
 	if err != nil {
 		return nil, err
 	}

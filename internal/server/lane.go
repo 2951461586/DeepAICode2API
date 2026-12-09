@@ -144,7 +144,7 @@ func (s *Server) RefreshLane(ctx context.Context) (string, error) {
 
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	lane, err := s.Up.DetectLane(cctx, acct)
+	lane, err := s.clientFor(acct).DetectLane(cctx, acct)
 	if err != nil {
 		return s.CurrentLane(), err
 	}
