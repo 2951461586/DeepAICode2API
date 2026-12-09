@@ -369,22 +369,23 @@ def main():
         dead = find_dead(pool, by_exit)
         if not dead:
             log("无需替换")
-            return 0
-        if len(pool) - len(dead) < 1:
-            log("警告：全部出口都被判死，本轮只处理头两条，人工介入")
-        for url in dead[:MAX_REPLACE]:
-            ids = by_exit.get(ekey(url)) or []
-            log("  处理", url.split(".")[0][-8:], "号", len(ids))
-            if not ids:
-                # 无主死出口：直接从池里摘掉并删 UR client
-                write_pool([u for u in read_pool() if ekey(u) != ekey(url)])
-                orphan = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url)]
-                if orphan:
-                    ur_api("/network/remove-clients", {"client_ids": orphan})
-                log("    已清理无主出口")
-                continue
-            try_replace(url, ids)
-        log("本轮结束：死", len(dead))
+        else:
+            if len(pool) - len(dead) < 1:
+                log("警告：全部出口都被判死，本轮只处理头两条，人工介入")
+            for url in dead[:MAX_REPLACE]:
+                ids = by_exit.get(ekey(url)) or []
+                log("  处理", url.split(".")[0][-8:], "号", len(ids))
+                if not ids:
+                    # 无主死出口：直接从池里摘掉并删 UR client
+                    write_pool([u for u in read_pool() if ekey(u) != ekey(url)])
+                    orphan = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url)]
+                    if orphan:
+                        ur_api("/network/remove-clients", {"client_ids": orphan})
+                    log("    已清理无主出口")
+                    continue
+                try_replace(url, ids)
+            log("本轮结束：死", len(dead))
+        # 增补必须每轮都跑：只在「有死出口」时补会让池子永久停在不足的状态。
         topup(by_exit)
         return 0
     finally:

@@ -277,3 +277,35 @@ lane=9 / lane_drift=0`，9 分钟窗口 20×200 且 **0 次** `not_available` �
 
 **遗留**：共享住宅隧道的出口 IP 会漂（实测 ro/hk 两条 30–60 分钟就翻），timer 只能「发现即换」，
 拿不到粘性 IP；探测未通过时退直连撞 DNS 污染这条是网关代码面的既有行为，本轮未改。
+
+---
+
+## 124. 2026-12-09 模型目录 31 → 32 条 + 出口池「只降不升」根因（v0.2.7）
+
+**触发**：例行扫描客户端与上游协议面，并复查出口池。
+
+**协议面（零变更）**：官方 `latest.yml` 仍是 `0.3.58`（`version` / `releaseDate` / x64+arm64 两个 sha512
+与 12-06 逐字节相同，没有新包），因此 `AppVersion` / `LaneVersion` 不动。线上生产 `/healthz` 回
+`lane=9 / lane_compiled=9 / lane_upstream=9 / lane_drift=0`、`ready=12 / degraded=0`，说明「仅车道 9 通过」
+的门槛至今没松也没紧。客户端侧 6 个头、端点集合、`X-DeepAI-Code-Proof`、心跳、机器指纹、请求体构造器
+全部维持 0.3.58 的复核结论。
+
+**模型目录 31 → 32（11 免费 / 21 付费，`default` 仍 `glm-5.3-flash`）**：车道 9 + 真号实测，
+只有三处字段变动 ——
+① 免费 `mimo-2.6-flash` **重新上线**（320k / 131k / text+image，12-04 曾下线）；
+② `mimo-2.6-pro` 由免费改为 **1 Theos**；
+③ `muse-ember` 改名 **`Muse Ember 1.1`**，`contextWindow` 320,000 → **1,048,576**。
+第 ③ 项是**标称值**变化：11-20 的实测表里它 320k 完整，网关按实测值处理（`internal/respstate` 走通用
+cap 320k），目录值原样透传给客户端 —— 否则客户端会按 1M 组请求，实测仍会被上游截断。
+`mimo-2.6-flash` 的 140k 表项在它下线期间一直保留，重新上线即自动生效（`internal/respstate/budget.go`
+注释同步）。代码面因此**只有注释与文档变动**，没有逻辑改动。
+
+**出口池「只降不升」根因（`scripts/pool-heal.py`）**：线上池子从 §123 落地的 3 条退化到 **1 条**，
+12 个号全挤在同一条共享住宅隧道上；timer 每轮日志都是「池 1 账号 12 出口 1 → 活 … → 无需替换」。
+原因是 `main()` 里 `topup()` 被放在 `if not dead: return 0` 之后 —— **只有本轮判出死出口时才会增补**，
+健康轮直接 return，于是池子一旦因为判死 / 清孤儿掉到 `POOL_TARGET` 以下就再也补不回来。
+修法是把增补移出分支（判死逻辑不变，只是不再提前 return），健康轮也跑一次 `topup`。
+
+**验证**：`go test ./...`、`scripts/lint.sh`、`scripts/coverage-gate.sh` 全绿；`python3 -m py_compile
+scripts/pool-heal.py` 通过，线上手动跑一轮把池子补回 `POOL_TARGET`，`/healthz` 保持 `ready=12 /
+lane_drift=0`，且新增出口用真号走网关验过才落池。

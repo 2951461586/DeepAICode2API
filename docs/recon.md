@@ -6,6 +6,21 @@
 
 > 抓包时间：应用版本 **0.3.20**（车道 4，2026-11-07 发布）。
 >
+> **2026-12-09 复核：客户端仍是 0.3.58（官方 `latest.yml` 的 `version` / `releaseDate` / 两个 sha512 与 12-06 逐字节相同，无新包），车道 9 仍被接受，协议面零变更；只有模型目录变了（31 → 32 条）。**
+> 线上生产（liziai，v0.2.6）`/healthz` 回 `lane=9 / lane_compiled=9 / lane_upstream=9 / lane_drift=0`、
+> `ready=12`、`degraded=0` —— 即「仅 9 通过」的门槛至今未动。
+>
+> 本轮 `/deepai_code/models`（车道 9 + 真号 `Api-Key`）实测 **32 条 / 11 免费 / 21 付费**，`default` 仍 `glm-5.3-flash`：
+> ① 免费 `mimo-2.6-flash` **重新上线**（320k / 131k / text+image，12-04 下线过）；
+> ② `mimo-2.6-pro` 由免费改为 **1 Theos**；
+> ③ `muse-ember` 改名 **`Muse Ember 1.1`**，`contextWindow` 320,000 → **1,048,576**（实测仍只吃 320k，
+> `internal/respstate` 的实测表按 320k 处理它，目录标称值原样透传）；
+> 其余 29 条逐字段未变。
+>
+> 未改动项（均逐项核对）：`DEEPAI_LANE_HEADERS`、6 个 `X-DeepAI-Code-*` 头、端点集合、
+> `X-DeepAI-Code-Proof`、心跳、机器指纹、顶层 `openai-completions.js`。本轮网关**只跟模型目录**，
+> 无需改代码即可吃 0.3.58 写出的凭据。
+>
 > **2026-12-06 复核到 0.3.58（`releaseDate` 2026-12-06T05:48:49.860Z；mac 05:39:48Z / linux 05:43:52Z）：唯一协议变更是车道 8 → 9 与 `AppVersion`，其余 6 个核心头、端点集合、`X-DeepAI-Code-Proof`、心跳、机器指纹、顶层 `openai-completions.js` 全部逐字符相同。**
 > 官方 `latest.yml`：x64 `sha512` = `tb1AjFi9…`（593,769,576 B）、arm64 `sha512` = `mCXslzSE…`（572,212,600 B），
 > Linux `.deb` `u5hIUD2Je/…`（172,258,120 B）；下载包 sha512 与 `latest.yml` 逐字节一致，Authenticode `Valid`（`CN="Deep AI, Inc"`）。

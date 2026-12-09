@@ -81,7 +81,7 @@ Sample startup log:
 state file: …/deepaicode2api-data.json
 machine fingerprint: a1b2c3d4e5f6… (used by upstream for the daily free Theos)
 imported account desktop-… (~/.deepai-code/userdata/secrets/deepai-account.bin)
-model catalog updated: 31 models, default glm-5.3-flash
+model catalog updated: 32 models, default glm-5.3-flash
 DeepAICode2API dev started: http://127.0.0.1:10087/
 ```
 
