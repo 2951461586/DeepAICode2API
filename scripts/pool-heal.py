@@ -378,7 +378,7 @@ def prune_orphans(pool):
 
 
 def find_dead(pool, by_exit):
-    dead = []
+    dead, vpn, alive = [], [], 0
     for url in pool:
         ids = by_exit.get(ekey(url), [])[:2]
         if not ids:
@@ -390,6 +390,13 @@ def find_dead(pool, by_exit):
         fails = [e for ok, e in res if not ok]
         if not fails:
             log("  活", url.split(".")[0][-8:])
+            alive += 1
+            continue
+        # VPN 拒结是出口级的（2026-12-10 实测：同一条出口上两个号都回这句，
+        # 别的出口上的号 200）；但它拿不到错误码，只能按文案认。
+        if all("not available with a VPN" in e for e in fails):
+            vpn.append(url)
+            log("  VPN 被拒（待定）", url.split(".")[0][-8:])
             continue
         if not all(any(k in e for k in EXIT_ERRORS) for e in fails):
             log("  可疑（非出口错误，不动）", url.split(".")[0][-8:], fails[0][:60])
@@ -401,9 +408,20 @@ def find_dead(pool, by_exit):
                 res = list(ex.map(probe_account, ids))
             if all(ok for ok, _ in res):
                 log("  复探通过", url.split(".")[0][-8:])
+                alive += 1
                 continue
         dead.append(url)
         log("  死", url.split(".")[0][-8:], fails[0][:70])
+    # 全池同时被判 VPN 多半是账号级封禁，此时 rotate / 换出口都是白花时间，
+    # 所以只有至少一条别的出口活着（或池子里就这一条，不换就彻底没服务）时，
+    # 才把 VPN 被拒的出口当死出口替换。
+    if vpn and (alive or len(pool) == 1):
+        for url in vpn:
+            log("  VPN 被拒→按死出口替换", url.split(".")[0][-8:])
+            dead.append(url)
+    elif vpn:
+        for url in vpn:
+            log("  全池都被判 VPN，本轮不动", url.split(".")[0][-8:])
     return dead
 
 

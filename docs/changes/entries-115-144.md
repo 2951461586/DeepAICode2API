@@ -415,3 +415,34 @@ x64 `sha512` = `CohFURP…`（834,212,144 B）、arm64 = `qthW7DP…`（804,877,
 **改动**：`internal/model/types.go` 只把 `AppVersion` `"0.3.58"` → **`"0.3.59"`**（`LaneVersion`
 不动），`docs/*` 同步版本号与复核结论。**验证**：`go test ./...` 全绿；`/v1/models` 与线上
 目录逐字段一致。
+
+## 126. 2026-12-10 线上出口池更新：VPN 被拒的出口不再「可疑不动」（脚本侧，v0.2.9 之后）
+
+**现象**：线上池子 3 条出口、12 个号，定时器每轮都打 `可疑（非出口错误，不动） qgt0urvc
+查询 Theos: DeepAI is not available with a VPN`，但池文件与账号分配一动不动 —— 那 5 个号
+实际已经不可用（`/healthz` 只数账号状态，`ready=12` 看不出来）。
+
+**根因**：`find_dead()` 按 `EXIT_ERRORS`（含 `not_available` 错误**码**）判死，而上游这句
+拒绝只在 message 里写 `DeepAI is not available with a VPN`（带空格，没有错误码），于是
+落进「非出口错误 → 不动」分支。VPN 判定本来就是**出口级**的（同一条出口上两个号都回这句、
+别的出口上的号 200），所以它该按死出口处理。
+
+**修法**（`scripts/pool-heal.py`）：`find_dead()` 先按文案把 VPN 被拒的出口挑出来，扫完
+整池后再定 —— **至少一条别的出口活着**（或池子里就这一条，不换就彻底没服务）才判死并替换；
+全池同时被判 VPN 时不动（那多半是账号级封禁，rotate 与换出口都是白花时间）。顺带把
+`alive` 计数补进「复探通过」分支，避免全池判定被一条假死出口带偏。
+
+**现场处置（2026-12-10 20:20–20:30，liziai）**：
+
+1. 探活：`bpl1mc9k` 6 号 OK、`e3b8ua34` 1 号 OK、`qgt0urvc` 5 号全 `not_available`；
+2. 对 `qgt0urvc` `rotate-exit` 3 次，出口 IP 只在 `155.117.224.86 / .128` 之间翻（同 /24，
+   全被上游判 VPN），新建候选 20 次也全是 `not_available` → 按第三招把 5 个号挪到现有出口、
+   摘掉该出口并删 UR client（池 2 条，6/6）；
+3. 换上修好的脚本跑一轮：两条出口 `活`、`无需替换`，**增补成功** `hed0h7b4`（新出口一次过
+   `probe_settled`）→ 池回到 3 条；
+4. `assign-proxy reassign` 全量重分，12 个号 4/4/4；三条出口各探两个号全 OK，
+   `glm-5.3-flash` 真调 200（3.6 s），`/healthz` `ready=12 / degraded=0 / lane=9 / models=32`。
+
+**验证**：脚本逻辑用 6 条断言自检（单出口被判 VPN 要换 / 全池被判 VPN 不动 / 有活出口时判死 /
+非出口错误不动 / 混合错误仍不动 / 全活无死出口）；线上副本已同步（`/root/pool_heal.py`），
+timer 下一轮 20:35 起按新规则跑。
