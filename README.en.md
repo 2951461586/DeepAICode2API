@@ -214,7 +214,7 @@ the record.
 MIT. This project only replicates the call path of an already-signed-in local client; please observe
 DeepAI's terms of service.
 
-> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 / 0.3.58, and extended in 0.3.52 to cover the `--attest` helper)**: in
+> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 / 0.3.58 / 0.3.59, and extended in 0.3.52 to cover the `--attest` helper)**: in
 > `server.asar`'s `src/deepai/api.ts`, next to the lane header and check-in, a comment cites DeepAI
 > ToS §4 and states explicitly that these headers and the check-in exist for "DeepAI Code app
 > self-identification" and **must not be copied into other clients**. This project only reuses the

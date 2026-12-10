@@ -13,14 +13,14 @@ import (
 // 上游协议常量。
 const (
 	// LaneVersion 是本网关对齐的 Theos 计费车道版本（0.3.58 起为 9，0.3.52–0.3.57 为 8，0.3.41–0.3.50 为 7）。
-	// 服务端门槛会动态调整（2026-12-06 复测 7 / 8 均已返 426，仅 9 通过），
+	// 服务端门槛会动态调整（2026-12-06 复测 7 / 8 均已返 426，仅 9 通过；0.3.59 发布后仍是仅 9），
 	// 与服务端当前车道的偏差通过 /theos 的 lane_version 观测（见 Client.LaneHook）。
 	LaneVersion = "9"
 
 	// AppVersion 是上游据以识别客户端版本的应用版本号（心跳 v= 与 Proof 签到证明 v 字段）。
-	// 0.3.58 仅将车道从 8 抬至 9，其余 wire protocol 逐项白盒复核零变更
-	//（见 docs/changes/entries-061-090.md §88 / §99 / §102 / §105 / §107，0.3.57 / 0.3.58 见 entries-115-144.md §118 / §122）。
-	AppVersion = "0.3.58"
+	// 0.3.59 与 0.3.58 的 wire protocol 逐项白盒复核零变更（车道仍 9）
+	//（见 docs/changes/entries-061-090.md §88 / §99 / §102 / §105 / §107，0.3.57–0.3.59 见 entries-115-144.md §118 / §122 / §125）。
+	AppVersion = "0.3.59"
 
 	// DesktopUserAgent 是桌面端访问赞助位渲染代理（/gravity-display-proxy）时
 	// 使用的 User-Agent。
@@ -150,7 +150,7 @@ const (
 
 // SignInOrigin 返回浏览器登录页应使用的上游源。
 //
-// 与桌面端 0.3.50–0.3.58（src/deepai/api.ts: deepAISignInUrl）一致：
+// 与桌面端 0.3.50–0.3.59（src/deepai/api.ts: deepAISignInUrl）一致：
 // 生产双域名（api.deepai.org / api2.deepai.org）统一钉死在 api.deepai.org，
 // 避免 OAuth 登录页跳转到 api2；非生产覆盖（自建代理 / 本地测试桩）原样保留。
 func SignInOrigin(apiOrigin string) string {

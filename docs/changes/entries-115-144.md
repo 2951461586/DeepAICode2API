@@ -376,3 +376,42 @@ lane_drift=0`，且新增出口用真号走网关验过才落池。
   `/healthz` `ready=12 / degraded=0 / quota_fresh=12 / lane=9 / models=32`。
 - **遗留**：`tw` 这条的 IP 同样会漂，漂到被判 VPN 的段就退回单出口 —— 判死 / rotate 由 timer 兜，
   但真冗余仍取决于供给（UR 之外的住宅供给是采购决策）。
+
+## 125. 2026-12-10 客户端 0.3.59 同步：协议面零变更，只跟 `AppVersion`（v0.2.9）
+
+**触发**：例行扫描客户端版本与上游协议面。
+
+**客户端**：官方 `latest.yml` 从 `0.3.58` 跳到 **`0.3.59`**（`releaseDate` 2026-12-10T04:56:18.833Z；
+x64 `sha512` = `CohFURP…`（834,212,144 B）、arm64 = `qthW7DP…`（804,877,624 B）；本轮 `latest.yml`
+**没有 Linux `.deb` 条目**，0.3.58 时还有）。下载包 sha512 与 `latest.yml` 逐字节一致。
+
+**白盒复核（安装包 `app-64.7z` 解出 0.3.59，与本机 0.3.58 对比）**：
+
+| 复核项 | 0.3.58 | 0.3.59 |
+| --- | --- | --- |
+| `app.asar` | 36,141,118 B / 2,386 条目 | **36,220,909 B / 2,386 条目**（`package.json` 0.3.59，`t3codeCommitHash: 7ed769e697eb`） |
+| `server.asar` | 271,724,832 B / 26,699 条目 | **267,815,077 B / 25,790 条目** |
+| `binCli` | `binCli-DOPKxloe.mjs` 12,853,033 B | **`binCli-BcJSXLZT.mjs` 13,206,603 B** |
+| `DEEPAI_LANE_HEADERS` | `Theos:"9"` | **逐字符相同**（`Instance` 仍是每进程 `randomBytes(16).hex`） |
+| 6 个 `X-DeepAI-Code-*` 头 / 端点集合 / `deepAIBeacon` / 机器指纹 | — | **逐字符相同** |
+| Proof 输入（签到 `{n,a,m,i,v}` / 调用标签 `{n,b}`） | — | **逐字符相同**；helper 只加了超时与退避（首次 20 s、之后 5 s，失败暂停 5 s 翻倍至 60 s，快速失败换一个再问一次） |
+| 顶层 `@earendil-works/pi-ai` 请求体构造器 | 65,294 B / `f0dd1d00…` | **逐字节相同** |
+| `dsh-llm-pi-ai` 内联副本 / `pi-coding-agent` 的 `openai-completions` chunk | 64,433 B / 36,843 B | **逐字节相同** |
+
+**客户端侧新增（都在协议面外，网关不用跟）**：模型目录多认一个**可选** `compaction` 字段
+（`isValidCompactionPolicy` 校验后原样透传给 pi-ai，缺省时走默认）；每模型思考档位表
+`THINKING_LEVELS`；`REASONING_REPLAY_MODELS` 增加 `deepseek-v4.1-flash-fast`（该模型要回喂
+`reasoning_content`）；`binCli` 里 `DeepAIWebSearch.ts`（`/web_search` 托管扩展）整段移除；
+机器指纹读不到时上报 `deepai.machine_id_missing`；历史偏好落盘前做 sha256 去重；`resources/`
+新增 `opencode/` 目录（插件市场运行时）。与发行说明里的「插件 / 技能 / MCP 市场、自定义端点
+按模型带上下文与思考档位」一致。
+
+**上游与线上**：本机出口被上游判 VPN（`/theos` 与 `/chat/completions` 返 `401 not_available`），
+`/deepai_code/models`（车道 9 + 真号 `Api-Key`）**200，32 条 / 11 免费 / 21 付费**，`default` 仍
+`glm-5.3-flash`，逐字段与 12-09 相同，**上游尚未下发 `compaction`**。生产（liziai，v0.2.8）
+`/healthz` 回 `lane=9 / lane_compiled=9 / lane_upstream=9 / lane_drift=0`、`ready=12`、
+`degraded=0`、`models=32` —— 「仅 9 通过」的门槛在 0.3.59 发布后没有动。
+
+**改动**：`internal/model/types.go` 只把 `AppVersion` `"0.3.58"` → **`"0.3.59"`**（`LaneVersion`
+不动），`docs/*` 同步版本号与复核结论。**验证**：`go test ./...` 全绿；`/v1/models` 与线上
+目录逐字段一致。

@@ -7,9 +7,9 @@
 
 ## 一、逆向结论
 
-DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.58**，车道 9；
-0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 → 0.3.55 → 0.3.56 → 0.3.57 → 0.3.58 的 wire protocol 逐项比对：
-**0.3.41 抬了车道（6 → 7），0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 协议面零变更（车道仍 7），0.3.50 的 agent 运行时迁移（pi → dsh）不碰请求头 / 指纹 / 签到 / 推理端点 / 请求体字段，0.3.52 把车道抬到 8（7 → 8）并新增自证头 `X-DeepAI-Code-Proof`——除此之外请求头集合、指纹、签到形态、推理端点、请求体仍逐字未变；0.3.53–0.3.57 均为客户端可靠性/界面轮，协议面零变更（车道仍 8）；0.3.58 将车道抬至 9（8 → 9），其余 6 个头、Proof 输入与常驻 JSONL helper、心跳、PKCE、机器指纹、端点与顶层 `openai-completions.js`（`f0dd1d00…`）全部逐字符相同**；
+DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.59**，车道 9；
+0.3.20 → 0.3.30 → 0.3.32 → 0.3.35 → 0.3.36 → 0.3.37 → 0.3.41 → 0.3.42 → 0.3.43 → 0.3.44 → 0.3.45 → 0.3.47 → 0.3.48 → 0.3.50 → 0.3.52 → 0.3.53 → 0.3.54 → 0.3.55 → 0.3.56 → 0.3.57 → 0.3.58 → 0.3.59 的 wire protocol 逐项比对：
+**0.3.41 抬了车道（6 → 7），0.3.42 / 0.3.43 / 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 协议面零变更（车道仍 7），0.3.50 的 agent 运行时迁移（pi → dsh）不碰请求头 / 指纹 / 签到 / 推理端点 / 请求体字段，0.3.52 把车道抬到 8（7 → 8）并新增自证头 `X-DeepAI-Code-Proof`——除此之外请求头集合、指纹、签到形态、推理端点、请求体仍逐字未变；0.3.53–0.3.57 均为客户端可靠性/界面轮，协议面零变更（车道仍 8）；0.3.58 将车道抬至 9（8 → 9），其余 6 个头、Proof 输入与常驻 JSONL helper、心跳、PKCE、机器指纹、端点与顶层 `openai-completions.js`（`f0dd1d00…`）全部逐字符相同；0.3.59 是插件市场 / 自定义端点轮，车道仍 9，6 个头、端点、心跳、机器指纹、Proof 输入与两个 `openai-completions` 副本全部逐字节相同（客户端侧只多认一个可选的目录字段 `compaction`）**；
 0.3.56 只在上游侧新增了买额度入口（`POST /theos/checkout`）与 `/theos` 的 `packages` 字段、登录兑换响应里的可选 `account_id` / `legacy_account_ids`，网关不实现、只登记；
 0.3.45 新增的 DeepAI Connect（`/connect/*`、`/sponsored/authorize`、PKCE 登录）与
 0.3.47 的登录指引 / 恢复提示 / 启动与存储错误文案、0.3.48 的启动配对令牌修复与目录权限恢复指引、
@@ -42,7 +42,7 @@ DeepAI Code 是 **Electron + 本地 t3code server** 架构（应用版本 **0.3.
 | 会话粘性 | `X-Session-Affinity`（body 里的 `prompt_cache_key` 也会被上游使用）；网关另把它绑定到具体账号，让同一会话的前缀缓存留在同一个号上（见 [limitations.md](limitations.md)） |
 | 容量拒绝 | `409 {"error":{"code":"session_busy"}}` + `Retry-After` |
 | 账号策略 | `403 social_login_required`：0.3.19 的阶段性收窄，2026-11-09 复测已解除；网关仍按 `blocked` 终态处理（见 `docs/recon.md` §4.1） |
-| 浏览器登录 | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256`（`SignInURL` 域名钉死 `api.deepai.org`）→ 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/`（带 `code_verifier`，404 时自动回退 `/exchange/`，409/5xx 自动退避重试）。PKCE 与 0.3.45–0.3.58 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
+| 浏览器登录 | `GET https://api.deepai.org/deepai_code/desktop_auth/?state=…&port=…&code_challenge=…&code_challenge_method=S256`（`SignInURL` 域名钉死 `api.deepai.org`）→ 本机 `/auth-callback?code=…` → `POST /deepai_code/desktop_auth/exchange/v2/`（带 `code_verifier`，404 时自动回退 `/exchange/`，409/5xx 自动退避重试）。PKCE 与 0.3.45–0.3.59 桌面端一致，可用 `DEEPAI2API_LOGIN_PKCE=0` 退回旧形态 |
 
 ### 1.2 上游本身就是 OpenAI 兼容的
 
