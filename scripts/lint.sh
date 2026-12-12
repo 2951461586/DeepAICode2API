@@ -31,6 +31,16 @@ if [ -n "$bad_deps" ]; then
 	exit 1
 fi
 
+# 运维脚本静态检查：pool-heal.py 是线上出口自愈的唯一实现（判死 / rotate / 增补），
+# 但它不在 Go 测试里。py_compile 拦语法错误，--selfcheck 拦「改出口策略时写错分支」。
+# 未安装 python3 时跳过（不阻塞只有 Go 工具链的环境）。
+if command -v python3 >/dev/null 2>&1; then
+	python3 -m py_compile scripts/pool-heal.py scripts/models-diff.py
+	python3 scripts/pool-heal.py --selfcheck
+else
+	echo "未安装 python3，跳过运维脚本检查"
+fi
+
 # 前端是零构建的 ES module：没有打包器帮忙做语法校验，这里用 node 的
 # module 解析器逐文件过一遍。`--input-type=module` 是必须的：不带它时
 # node --check 按 CJS 解析，会放过 ESM 的顶层 return 之类错误。

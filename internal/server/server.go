@@ -72,6 +72,9 @@ type Server struct {
 
 	// history 是 /v1/responses 的服务端对话历史暂存（见 internal/respstate）。
 	history *respstate.Store
+
+	// canary 是上游端到端自检的最近一次结论（见 canary.go）。
+	canary canaryState
 }
 
 // New 构造服务。
@@ -221,11 +224,21 @@ func (s *Server) RefreshModels(ctx context.Context) ([]deepai.Model, error) {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	settings := s.settings(r)
-	// 口径见 deepai.AccountReady / AccountDegraded 与额度时效；
-	// 与 /metrics 共用 poolSnapshot，避免两处给出互相矛盾的数。
+	out := s.statusPayload()
+	out["strict_model"] = settings.StrictModel
+	// 控制台据此决定是否把用户送到 /login：未设口令时本机直接放行。
+	out["admin_required"] = settings.AdminPassword != ""
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// statusPayload 是 /healthz 与控制台概览**共用**的运行状态。
+//
+// 以前两处各拼一份 map，加一个字段就要改两个地方（「控制台与 /healthz 说法不一致」
+// 反复出现过）；现在只在这里定义一次，两边各自叠加自己的私字段。
+func (s *Server) statusPayload() map[string]any {
 	pool := s.poolSnapshot()
-	models := s.catalog()
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+	canaryOK, canaryAge, canaryModel, canaryErr := s.canarySnapshot()
+	return map[string]any{
 		"status":        "ok",
 		"version":       s.currentVersion(),
 		"accounts":      pool.Total,
@@ -241,14 +254,21 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		// Proof 自证头的生成方式（off/random/helper）：部署后一眼能看出这次
 		// 线上到底按哪一档跑，不用去翻进程环境。
 		"proof":         deepai.ProofConfigFromEnv().Mode,
-		"models":        len(models),
+		"models":        len(s.catalog()),
 		"default_model": s.Store.DefaultModel(),
-		"strict_model":  settings.StrictModel,
 		"machine_id":    shortMachine(s.Store.MachineID()),
 		"machine_ready": s.Store.MachineID() != "",
-		// 控制台据此决定是否把用户送到 /login：未设口令时本机直接放行。
-		"admin_required": settings.AdminPassword != "",
-	})
+		// encrypted = 磁盘上的状态文件是否已是密文；master_key_set = 是否配了
+		// 主密钥。前者为 false 就是「上游 Key 明文落盘」（README 要求首次部署就开启）。
+		"encrypted":      s.Store.Encrypted(),
+		"master_key_set": s.Store.MasterKeySet(),
+		// canary_* = 上游端到端自检（canary.go）：答「现在还跑得通吗」。
+		// canary_age_sec = 0 表示启动后还没跑过。
+		"canary_ok":      canaryOK,
+		"canary_age_sec": canaryAge,
+		"canary_model":   canaryModel,
+		"canary_error":   canaryErr,
+	}
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {

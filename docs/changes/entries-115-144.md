@@ -446,3 +446,50 @@ x64 `sha512` = `CohFURP…`（834,212,144 B）、arm64 = `qthW7DP…`（804,877,
 **验证**：脚本逻辑用 6 条断言自检（单出口被判 VPN 要换 / 全池被判 VPN 不动 / 有活出口时判死 /
 非出口错误不动 / 混合错误仍不动 / 全活无死出口）；线上副本已同步（`/root/pool_heal.py`），
 timer 下一轮 20:35 起按新规则跑。
+
+## 127. 2026-12-12 例行扫描无漂移 + 上游自检 canary 与漂移检查自动化（v0.3.0）
+
+**触发**：例行扫描客户端版本 / 协议面 / 模型目录，并要求按「架构 / 文档 / 耦合」三个面
+给出升级方案。先量后改：这一轮**没有**任何协议或模型改动。
+
+**扫描结论（实测）**：
+
+- 客户端 `latest.yml` 仍是 **0.3.59**（`releaseDate` 2026-12-10T04:56Z，本轮无新包），
+  `AppVersion` 一致 → 无需同步；
+- 线上 `/healthz`：`lane=9 / lane_compiled=9 / lane_upstream=9 / lane_drift=0`，
+  `ready=12 / degraded=0 / blocked=0 / models=32`，v0.2.9（= 仓库 HEAD）；
+- 线上 `/v1/models` **32 条（11 免费 / 21 付费）**，与 `docs/models.md` 表格四列
+  （ctx / maxTokens / Theos）逐条零差异；`compaction` 上游仍未下发；
+- 真调：OpenAI 非流式 200 / 7.37s（32 max_tokens 里 34 个 reasoning token，属模型行为）、
+  Anthropic SSE 200 / TTFT 1.70s。
+
+**改动**：
+
+1. **上游端到端自检（`internal/server/canary.go`）**：每 15 分钟借号池发一次免费模型的
+   最小请求（`max_tokens:8`、非流式），走真实链路（选号 → 签到 → 出口 → 车道 → 协议）；
+   结论进 `/healthz` 的 `canary_ok` / `canary_age_sec` / `canary_model` / `canary_error`。
+   池忙（429）跳过而不刷新结论，避免高峰期假失败；日志只在首轮、失败与恢复时留痕。
+   为什么值得做：车道收紧（426）、形状变更（400）、全池被判 VPN、协议改动这四类事件，
+   此前只能等用户报错或人工例行扫描（126 条 changes 里十几次都是这个动作）。
+2. **`statusPayload()` 收口**：`/healthz` 与 `/admin/api/overview` 以前各拼一份 map，
+   加字段要改两处；现在共用一份，两边字段名与值必然一致（回归用例钉住）。
+3. **加密状态可见**：`/health` 增 `encrypted`（磁盘上已密文）与 `master_key_set`（已配主密钥）；
+   overview 的 `encrypted` 从 `MasterKeySet()` 改为 `Encrypted()` —— 旧口径在「配了主密钥但
+   还没 Save」时谎报已加密。
+4. **漂移检查自动化**：`scripts/drift-check.sh`（`latest.yml` vs `AppVersion`；`/v1/models`
+   vs `docs/models.md`）+ `scripts/models-diff.py`，`.github/workflows/drift.yml` 每周跑一次，
+   发布前手动跑；`scripts/pool-heal.py` 增 `--selfcheck`（纯逻辑断言：VPN 判据 / 全池不动 /
+   同出口 IP 归一），`scripts/lint.sh` 增 `py_compile` 与自检。
+5. **文档去重与纠偏**：`docs/models.md` 删掉累积的 4 段「本轮复核」（历史留在 changes），
+   修两处指向不存在的「有效上下文上限」锚点；`server-split-plan.md` 把「停止 PR-5」写成
+   **决策 + 后续边界规则**；`README` 测试数 695/22.4k → 705/22.8k、英文版 684/20.7k/12 包
+   → 705/22.8k/22 包；`performance.md` / `optimization-plan-r2.md` 加「历史文档，注册链路已移除」
+   横幅；`lessons.md` 增 §7（结构边界与「新测试黑盒优先」规则）。
+6. **仓库卫生**：`scripts/__pycache__/*.pyc` 出库并加入 `.gitignore`。
+
+**验证**：`go test ./...` 全绿（705 个顶层用例）、`gofmt` / `go vet` 干净、覆盖率门禁
+22 包全过（`internal/server` 79.6%）、`pool-heal.py --selfcheck` 通过、
+`drift-check.sh` 对线上实测输出「客户端版本一致 0.3.59 / 目录一致 32 条」。
+
+**未做**：生产状态文件加密（本机 tailnet 未连，无法核实 liziai 上是否已配
+`DEEPAI2API_MASTER_KEY`；`/healthz` 已能一眼看出）；付费模型真调（扣 Theos）。

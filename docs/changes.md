@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.0 | 127 | 例行扫描无漂移（客户端仍 0.3.59 / 车道 9 / 目录 32 条零差异、真调 200）；补**上游端到端自检 canary**（15 min 免费模型最小请求，`/healthz` 出 `canary_*`）、`/healthz` 与概览共用 `statusPayload()`、`encrypted` 改看磁盘真实状态；新增 `drift-check.sh` + `models-diff.py` + 每周 CI、`pool-heal.py --selfcheck`；文档去重（models.md 删累积复核段、split-plan 固化决策、lessons §7 黑盒测试规则） |
 | 未发版（v0.2.9 之后，脚本侧） | 126 | 线上出口池更新：VPN 被拒的出口原先落进「非出口错误 → 不动」（文案里没有 `not_available` 错误码），5 个号实际已不可用；`find_dead()` 改按文案识别，且只在有别的活出口（或池子就 1 条）时才按死出口替换，全池被拒仍不动。现场 rotate 同 /24 无效 → 挪号 + 摘出口，修好后增补一条新出口，池 3 条 / 12 号 4-4-4，真调 200 |
 | v0.2.9 | 125 | 客户端 **0.3.59** 例行同步：`latest.yml` 12-10 04:56Z 发布，白盒复核 `DEEPAI_LANE_HEADERS` 仍是 `Theos:"9"`，6 个头 / 端点 / 心跳 / 机器指纹 / Proof 输入 / 两个 `openai-completions` 副本全部逐字节相同 → 协议面零变更，只跟 `AppVersion`；模型目录仍 32 条逐字段零差异。客户端侧新增（不用跟）：可选目录字段 `compaction`、每模型思考档位表、`deepseek-v4.1-flash-fast` 回喂 reasoning、`/web_search` 托管扩展移除 |
 | v0.2.7 / v0.2.8 | 124 | 模型目录 31 → **32**（11 免费 / 21 付费）：免费 `mimo-2.6-flash` 重新上线、`mimo-2.6-pro` 转付费 1 Theos、`muse-ember` 改名 `Muse Ember 1.1` 且标称上下文抬到 1,048,576（实测仍 320k）；客户端仍 0.3.58、车道 9 实测仍通，协议面零变更。同轮两个线上 bug：① `pool-heal.py` 只在判出死出口时才增补，线上池子因此从 3 条掉到 1 条；② 目录刷新 / 车道探测走直连（`s.Up` 而非 `s.clientFor`），撞 DNS 污染后线上目录永久停在旧值（v0.2.8） |

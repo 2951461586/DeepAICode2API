@@ -153,13 +153,28 @@ curl -s -H "X-Admin-Password: $DEEPAI2API_ADMIN_PASSWORD"      'http://127.0.0.1
 | --- | --- |
 | `/` | 内嵌单页控制台（无外部依赖） |
 | `/ping` | `pong` |
-| `/health` | 账号 / 模型 / 机器指纹摘要；`ready` / `degraded` / `blocked` 三个计数（口径见 [pool.md](pool.md) §6.4 末段） |
+| `/health` | 账号 / 模型 / 机器指纹摘要；`ready` / `degraded` / `blocked` 三个计数（口径见 [pool.md](pool.md) §6.4 末段）；`encrypted` = 磁盘上已密文、`master_key_set` = 已配主密钥（两者都 false 就是「上游 Key 明文落盘」）；`canary_*` 见下 |
 | `/metrics` | Prometheus 文本格式指标（与 `/admin/api/*` 同级鉴权）：请求量/状态码分类、**分端点延迟直方图**、**签到耗时/阻塞/超时**、**上游错误码分布**、**形状兜底次数**、在途请求、号池分布、goroutine/堆 |
 | `/admin/api/version` | 当前版本 + 最新 release 比对（服务端代查 GitHub，缓存 6h；离线时只回当前版本，不影响控制台） |
 | `/admin/api/*` | 账号、密钥、日志、统计、设置、配额、登录 |
 
 > 每个响应都会回写 `X-Request-Id`（合法的传入值原样回显），访问日志是一行一条
 > JSON（`event=access` 带 `request_id` / `status` / `ms` / `bytes`），可直接 `jq` 过滤。
+
+#### `/healthz` 的上游自检字段（canary）
+
+网关每 15 分钟借号池发一次**免费模型**的最小请求（`max_tokens:8`、非流式），走与真实
+请求完全相同的路径（选号 → 签到 → 出口 → 车道 → 协议），用来提前发现车道收紧（426）、
+请求体形状变更（400）、全池被按出口判 VPN、上游协议改动——这些以前只能等用户报错。
+
+| 字段 | 含义 |
+| --- | --- |
+| `canary_ok` | 最近一次自检是否走通整条链路 |
+| `canary_age_sec` | 距今秒数；`0` = 启动后还没跑过（首轮延后 45s） |
+| `canary_model` | 本次用的免费模型（默认 `glm-5.3-flash`） |
+| `canary_error` | 失败原因；`skipped: …` 表示池忙 / 没账号，结论保留上一次 |
+
+没有可用账号或全池并发满时跳过（不刷新结论），不消耗 Theos。
 
 ---
 

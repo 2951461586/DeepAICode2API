@@ -48,6 +48,8 @@ coverage.out
 .idea/
 .vscode/
 .ruff_cache/
+__pycache__/
+*.pyc
 
 # 本地凭据 / 代理（绝不入库）
 .env

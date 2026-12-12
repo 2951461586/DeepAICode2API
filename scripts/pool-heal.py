@@ -377,6 +377,22 @@ def prune_orphans(pool):
         log("  清掉池外 UR client", len(orphans))
 
 
+def is_vpn_error(msg):
+    """上游按出口判 VPN 时的文案（没有错误码，只能认字符串）。"""
+    return "not available with a VPN" in msg
+
+
+def vpn_to_replace(vpn, alive, pool_size):
+    """决定 VPN 被拒的出口要不要替换。
+
+    全池同时被判 VPN 多半是账号级封禁，rotate / 换出口都是白花时间；只有至少
+    一条别的出口活着（或池子里就这一条，不换就彻底没服务）才当死出口处理。
+    """
+    if vpn and (alive or pool_size == 1):
+        return list(vpn)
+    return []
+
+
 def find_dead(pool, by_exit):
     dead, vpn, alive = [], [], 0
     for url in pool:
@@ -392,9 +408,9 @@ def find_dead(pool, by_exit):
             log("  活", url.split(".")[0][-8:])
             alive += 1
             continue
-        # VPN 拒结是出口级的（2026-12-10 实测：同一条出口上两个号都回这句，
+                # VPN 拒结是出口级的（2026-12-10 实测：同一条出口上两个号都回这句，
         # 别的出口上的号 200）；但它拿不到错误码，只能按文案认。
-        if all("not available with a VPN" in e for e in fails):
+        if all(is_vpn_error(e) for e in fails):
             vpn.append(url)
             log("  VPN 被拒（待定）", url.split(".")[0][-8:])
             continue
@@ -415,17 +431,39 @@ def find_dead(pool, by_exit):
     # 全池同时被判 VPN 多半是账号级封禁，此时 rotate / 换出口都是白花时间，
     # 所以只有至少一条别的出口活着（或池子里就这一条，不换就彻底没服务）时，
     # 才把 VPN 被拒的出口当死出口替换。
-    if vpn and (alive or len(pool) == 1):
-        for url in vpn:
-            log("  VPN 被拒→按死出口替换", url.split(".")[0][-8:])
-            dead.append(url)
-    elif vpn:
+    if vpn and not vpn_to_replace(vpn, alive, len(pool)):
         for url in vpn:
             log("  全池都被判 VPN，本轮不动", url.split(".")[0][-8:])
+    for url in vpn_to_replace(vpn, alive, len(pool)):
+        log("  VPN 被拒→按死出口替换", url.split(".")[0][-8:])
+        dead.append(url)
     return dead
 
 
+def selfcheck():
+    """纯逻辑自检（不联网）：CI 每次跑，防的是「改出口策略时静默写错一条分支」。"""
+    a, b = "http://u:p@host-a:7119", "http://u:p@host-b:7119"
+    assert ekey(a) == ekey(a)
+    assert ekey(a) != ekey(b)
+    # 同一个出口的不同 scheme / 大小写必须归一（同 IP 被当新出口是 12-09 的真 bug）
+    assert ekey("HTTPS://u:p@Host-A:7119") == ekey(a), ekey("HTTPS://u:p@Host-A:7119")
+
+    msg = "DeepAI is not available with a VPN"  # 线上原句：带空格、无错误码
+    assert is_vpn_error(msg)
+    assert not is_vpn_error("auth_required")
+    assert not is_vpn_error("not_available")
+
+    assert vpn_to_replace([a], alive=0, pool_size=1) == [a]
+    assert vpn_to_replace([a], alive=1, pool_size=3) == [a]
+    assert vpn_to_replace([a, b], alive=0, pool_size=2) == []
+    assert vpn_to_replace([], alive=2, pool_size=2) == []
+    print("pool-heal selfcheck OK")
+
+
 def main():
+    if "--selfcheck" in sys.argv:
+        selfcheck()
+        return 0
     if not create_lock():
         log("上一轮还在跑，跳过")
         return 0

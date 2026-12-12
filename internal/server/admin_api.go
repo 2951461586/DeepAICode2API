@@ -62,7 +62,6 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := s.Store.Settings()
-	pool := s.poolSnapshot()
 	snap := s.metrics.Snapshot()
 	byEndpoint := make(map[string]map[string]float64, len(snap.ByEndpoint))
 	for ep, hist := range snap.ByEndpoint {
@@ -75,37 +74,26 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"p50_ms":   observe.QuantileMs(snap.CheckIn, 0.50),
 		"p95_ms":   observe.QuantileMs(snap.CheckIn, 0.95),
 	}
-	writeJSONCached(w, r, http.StatusOK, map[string]any{
-		"accounts":       pool.Total,
-		"ready":          pool.Ready,
-		"quota_fresh":    pool.QuotaFresh,
-		"quota_due":      pool.QuotaDue,
-		"keys":           safeKeyList(s.Store.Keys()),
-		"models":         registry.List(s.catalog(), settings.ModelAliases),
-		"default_model":  s.Store.DefaultModel(),
-		"models_updated": s.Store.ModelsUpdated(),
-		"machine_id":     shortMachine(s.Store.MachineID()),
-		"encrypted":      s.Store.MasterKeySet(),
-		"proof":          deepai.ProofConfigFromEnv().Mode,
-		"settings":       sanitizedSettings(settings),
-		"stats":          s.Store.Stats(),
-		"upstream":       s.Up.Origin,
-		// 车道：网关发出的 / 编译期 / 上游回报 / 漂移。漂移 > 0 说明客户端
-		// 已经抬了车道，控制台据此提示升级（不自动换道）。
-		"lane":          s.CurrentLane(),
-		"lane_compiled": deepai.LaneVersion,
-		"lane_upstream": s.UpstreamLane(),
-		"lane_drift":    s.LaneDrift(),
-		// 运行健康：延迟分位、签到、兜底与上游错误码（metrics.go）。
-		"latency":             observe.LatencySummary(snap.Latency),
-		"latency_by_endpoint": byEndpoint,
-		"checkin":             checkinStats,
-		"fallback_total":      snap.Fallback,
-		"upstream_errors":     snap.UpstreamErrs,
-		// 出口冷却数：连续传输失败的代理数（proxy.Health）。
-		// 不为 0 时说明有账号的出口正在避让，排障先看代理侧。
-		"proxy_cooling": s.ProxyCoolingCount(),
-	})
+	// 共用的运行状态（含池尺寸 / 车道 / 加密 / canary）与 /healthz 同源；
+	// 这里只叠加控制台私有的字段。
+	out := s.statusPayload()
+	// models 在概览里是**列表**（/healthz 里是数量）：沿用既有字段名。
+	out["models"] = registry.List(s.catalog(), settings.ModelAliases)
+	out["keys"] = safeKeyList(s.Store.Keys())
+	out["models_updated"] = s.Store.ModelsUpdated()
+	out["settings"] = sanitizedSettings(settings)
+	out["stats"] = s.Store.Stats()
+	out["upstream"] = s.Up.Origin
+	// 运行健康：延迟分位、签到、兜底与上游错误码（metrics.go）。
+	out["latency"] = observe.LatencySummary(snap.Latency)
+	out["latency_by_endpoint"] = byEndpoint
+	out["checkin"] = checkinStats
+	out["fallback_total"] = snap.Fallback
+	out["upstream_errors"] = snap.UpstreamErrs
+	// 出口冷却数：连续传输失败的代理数（proxy.Health）。
+	// 不为 0 时说明有账号的出口正在避让，排障先看代理侧。
+	out["proxy_cooling"] = s.ProxyCoolingCount()
+	writeJSONCached(w, r, http.StatusOK, out)
 }
 
 // handleAdminAccountsPage 分页返回账号列表。

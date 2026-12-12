@@ -127,6 +127,31 @@ func checkInWarm(srv *server.Server, stop <-chan struct{}) {
 	}
 }
 
+// canaryLoop 是上游端到端自检：每 15 分钟发一次免费模型的最小请求。
+//
+// 先等 45s 让首个目录拉取与连接预热跑完，避免把冷启动的慢算到自检头上。
+// 结论进 /healthz 的 canary_* 字段，日志只在失败与恢复时留痕。
+func canaryLoop(srv *server.Server, stop <-chan struct{}) {
+	select {
+	case <-stop:
+		return
+	case <-time.After(server.CanaryFirstDelay):
+	}
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		err := srv.Canary(ctx)
+		cancel()
+		if err != nil {
+			log.Printf("[canary] 上游自检失败: %v", err)
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(server.CanaryInterval):
+		}
+	}
+}
+
 // autoImport 在启动时尝试导入本机桌面端凭据。
 func autoImport(st *store.Store, dir string) {
 	results, err := credimport.ImportAllFromDesktop(dir)
