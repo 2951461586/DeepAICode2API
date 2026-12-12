@@ -26,7 +26,7 @@
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1017 | 320,000 | 131,072 | **0** | 免费（上游下拉是 `DeepSeek V4.1 Flash 1017`，桌面端会把旧名改写成它） |
 | `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | **0** | 免费，默认模型；实测 320k 完整（见 [api.md](api.md) 上下文契约） |
 | `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；实测上限 **256k**（260k 完整、320k 硬拒绝） |
-| `gpt-6-luna` | GPT-6 Luna | 320,000 | 128,000 | **0** | 免费 |
+| `gpt-6-luna` | GPT-6 Luna | 320,000 | 128,000 | **0** | 免费；`/v1/responses` 长请求高峰偶发 `unexpected EOF`（见 [limitations](limitations.md)） |
 | `inkling-2-mini` | Inkling 2 Mini | 320,000 | 131,072 | **0** | 免费（2026-12-05 新增） |
 | `mimo-2.6-flash` | MiMo 2.6 Flash | 320,000 | 131,072 | **0** | 免费（2026-12-09 重新上线）；实测有效上限 140k |
 | `minimax-m3.1-flash` | MiniMax M3.1 Flash | 320,000 | 131,072 | **0** | 免费 |
