@@ -491,5 +491,12 @@ timer 下一轮 20:35 起按新规则跑。
 22 包全过（`internal/server` 79.6%）、`pool-heal.py --selfcheck` 通过、
 `drift-check.sh` 对线上实测输出「客户端版本一致 0.3.59 / 目录一致 32 条」。
 
-**未做**：生产状态文件加密（本机 tailnet 未连，无法核实 liziai 上是否已配
-`DEEPAI2API_MASTER_KEY`；`/healthz` 已能一眼看出）；付费模型真调（扣 Theos）。
+**部署（2026-12-12）**：v0.3.0 发布（5 平台二进制 + checksums + release notes，GHCR 同名镜像）
+并部署到 liziai —— sha256 双侧一致、健康门禁通过、回滚点 `deepaicode2api.rollback-v0.2.9`，
+GHCR 只留 v0.2.9 / v0.3.0。部署后首轮 canary `canary_ok=true`（`glm-5.3-flash`，44s），
+`lane_upstream` 在首次 `/theos` 后自动回填为 9 —— 也验证了「重启后车道靠观测恢复」这条路径。
+
+**未做**：生产状态文件加密 —— 已核实 `/etc/deepaicode2api.env` 里没有 `MASTER_KEY`、
+`/healthz` 的 `encrypted=false`，即 12 个上游 Key 仍明文落盘（0600）。开启要「停服务 →
+备份 → `-seal -yes`」，主密钥丢失即号池不可恢复，属于需要单独确认的运维动作。
+付费模型真调（扣 Theos）同样未做。
