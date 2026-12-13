@@ -541,7 +541,22 @@ GHCR 只留 v0.2.9 / v0.3.0。部署后首轮 canary `canary_ok=true`（`glm-5.3
 顺手把线上脚本换成仓库版（sha256 双侧一致、`--selfcheck` 通过、旧版留
 `/root/pool_heal.py.bak-20261213`）。
 
-**未做**：`POOL_TARGET` 仍是 3 —— cl 只有一个对端 IP，增补每 3 小时会建 20 条同 IP 候选
-再删掉（走的是既有的增补冷却），噪声可接受，且供给恢复时能自动用上第二条出口。
-两个负余额号（`f4c3e26c8cc7ab1b` −15.81、`c142913a50f12af3` −0.048）未处理：免费模型不受影响，
-付费模型本来就会被 `requireQuota` 挡掉。
+**UR 出口筛选（同日 20:00，58 国别各建 1 条，真实 `/theos` 判活）**：结果不是「只有 cl 干净」——
+干净 5 国（`cl` / `tw` / `dz` / `mx` / `co`，5 个不同出口 IP），`not_available` 38 国，
+**8 国根本没有隧道**（`br` / `pk` / `ke` / `ma` / `tn` / `pl` / `no` / `fr`，取不到出口 IP），
+其余 7 条 `check_in_refused`。两条口径修正：
+
+- `cl` 是「一个对端 IP、`rotate-exit` 换不动」；`tw` / `dz` / `mx` / `co` 的对端**每次新建就换 IP**
+  （实测 `tw` 6 次拿到 6 个不同 IP，`co` 4 个）。所以多出口是能拿到的，只是要按 IP 去重。
+- **`check_in_refused`（`DeepAI models are temporarily unavailable`）是账号级节流，不是出口判死**：
+  同一把 Key 在几分钟内打了 ~95 次 `/theos` 后开始全量返回它，而同期网关用别的号照常 200。
+  因此增补验证不能再用 `pool-heal.curl_ok`（它用同一把 `/root/.sk`），要走网关 `admin checkin`。
+
+按这个结果把池子增补到 3 条（`tw` 202.50.61.88、`dz` 105.97.155.195，`cl` 152.231.78.133），
+12 个号 4/4/4，三个出口逐个过网关 checkin，公网真调 3 次 200。
+筛选明细落 `/root/ur-screen.json`（本机副本 `exports/ur-screen-20261213.json`）。
+
+**未做**：两个负余额号（`f4c3e26c8cc7ab1b` −15.81、`c142913a50f12af3` −0.048）未处理：免费模型不受影响，
+付费模型本来就会被 `requireQuota` 挡掉。筛选脚本还是一次性的（`exports/ur-screen.py` /
+`exports/pool-topup.py`，未进仓库）：要复用得先把「按 IP 去重 + 网关验号」固化进 `pool-heal.py` 的
+增补路径（现在它仍按国别轮转 + `curl_ok` 预筛，撞上节流时会整轮白跑）。

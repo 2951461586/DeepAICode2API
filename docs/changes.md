@@ -14,7 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
-| 未发版（v0.3.0 之后） | 128 | 全池被判 VPN 的数据面中断（17:58 起全量 401，`/healthz` 仍 ready=12）：实测只有 `cl` 住宅对端干净、且只有一个对端 IP；`pool-heal.py` 新建候选改为 `cl` 优先（原先按时间取模轮转，20 次撞不到几次）；canary 不再把「出口预检未落地→退直连」的 DNS 污染超时当上游结论；仓库补上线上手改的 `foreign()`（`glados-*` client 保护）。现场换池 + reassign 后真调 200、canary `recovered=true` |
+| 未发版（v0.3.0 之后） | 128 | 全池被判 VPN 的数据面中断（17:58 起全量 401，`/healthz` 仍 ready=12）：实测只有 `cl` 住宅对端干净、且只有一个对端 IP；`pool-heal.py` 新建候选改为 `cl` 优先（原先按时间取模轮转，20 次撞不到几次）；canary 不再把「出口预检未落地→退直连」的 DNS 污染超时当上游结论；仓库补上线上手改的 `foreign()`（`glados-*` client 保护）。现场换池 + reassign 后真调 200、canary `recovered=true`。同日跑全量国别筛选（58 国）：干净 5 国（cl/tw/dz/mx/co）、not_available 38 国、8 国无隧道；`check_in_refused` 是账号级节流而非出口判死。据此增补到 3 条出口（4/4/4） |
 | v0.3.0 | 127 | 例行扫描无漂移（客户端仍 0.3.59 / 车道 9 / 目录 32 条零差异、真调 200）；补**上游端到端自检 canary**（15 min 免费模型最小请求，`/healthz` 出 `canary_*`）、`/healthz` 与概览共用 `statusPayload()`、`encrypted` 改看磁盘真实状态；新增 `drift-check.sh` + `models-diff.py` + 每周 CI、`pool-heal.py --selfcheck`；文档去重（models.md 删累积复核段、split-plan 固化决策、lessons §7 黑盒测试规则） |
 | 未发版（v0.2.9 之后，脚本侧） | 126 | 线上出口池更新：VPN 被拒的出口原先落进「非出口错误 → 不动」（文案里没有 `not_available` 错误码），5 个号实际已不可用；`find_dead()` 改按文案识别，且只在有别的活出口（或池子就 1 条）时才按死出口替换，全池被拒仍不动。现场 rotate 同 /24 无效 → 挪号 + 摘出口，修好后增补一条新出口，池 3 条 / 12 号 4-4-4，真调 200 |
 | v0.2.9 | 125 | 客户端 **0.3.59** 例行同步：`latest.yml` 12-10 04:56Z 发布，白盒复核 `DEEPAI_LANE_HEADERS` 仍是 `Theos:"9"`，6 个头 / 端点 / 心跳 / 机器指纹 / Proof 输入 / 两个 `openai-completions` 副本全部逐字节相同 → 协议面零变更，只跟 `AppVersion`；模型目录仍 32 条逐字段零差异。客户端侧新增（不用跟）：可选目录字段 `compaction`、每模型思考档位表、`deepseek-v4.1-flash-fast` 回喂 reasoning、`/web_search` 托管扩展移除 |
