@@ -75,6 +75,9 @@ sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，
 - **出口池自愈**：`scripts/pool-heal.py` 由 `deepaicode2api-poolheal.timer` 每 30 分钟跑一轮
   （线上 `/root/pool_heal.py` 是它的拷贝）——用网关自身路径判死出口，再 `rotate-exit` / 新建候选 / 挪号；
   只原子改写 `PROXY_POOL_FILE`（mtime 热重载），不重启服务。目标出口数用 `POOL_TARGET` 调，默认 3。
+  两条实测口径（2026-12-13）：新建候选从 `cl` 开始试（`COUNTRIES[0]` 就是它）；候选按**出口 IP** 判重，
+  但**不要用 `curl_ok` 当最终判据**——它用同一把 `/root/.sk`，撞上 `check_in_refused`（账号级节流）
+  会把好出口全判死，真正的判据是网关 `admin checkin`。
 
 > `X-DeepAI-Code-Theos: 9` 是当前客户端（0.3.58 / 0.3.59）的车道（0.3.52–0.3.57 是 8，0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
 > 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，2026-11-28 实测 7 已返回 426（仅 8 通过），

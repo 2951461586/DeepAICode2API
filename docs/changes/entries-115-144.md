@@ -557,6 +557,7 @@ GHCR 只留 v0.2.9 / v0.3.0。部署后首轮 canary `canary_ok=true`（`glm-5.3
 筛选明细落 `/root/ur-screen.json`（本机副本 `exports/ur-screen-20261213.json`）。
 
 **未做**：两个负余额号（`f4c3e26c8cc7ab1b` −15.81、`c142913a50f12af3` −0.048）未处理：免费模型不受影响，
-付费模型本来就会被 `requireQuota` 挡掉。筛选脚本还是一次性的（`exports/ur-screen.py` /
-`exports/pool-topup.py`，未进仓库）：要复用得先把「按 IP 去重 + 网关验号」固化进 `pool-heal.py` 的
-增补路径（现在它仍按国别轮转 + `curl_ok` 预筛，撞上节流时会整轮白跑）。
+付费模型本来就会被 `requireQuota` 挡掉。筛选 / 增补用的一次性脚本已清理（明细只留
+`/root/ur-screen.json` 与仓库 `exports/ur-screen-20261213.json`，均已 gitignore）：要复用得先把
+「按出口 IP 去重 + 网关验号」固化进 `pool-heal.py` 的增补路径（现在它仍按国别轮转 + `curl_ok` 预筛，
+撞上节流时会整轮白跑）。

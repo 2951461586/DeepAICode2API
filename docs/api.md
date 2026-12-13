@@ -172,7 +172,8 @@ curl -s -H "X-Admin-Password: $DEEPAI2API_ADMIN_PASSWORD"      'http://127.0.0.1
 | `canary_ok` | 最近一次自检是否走通整条链路 |
 | `canary_age_sec` | 距今秒数；`0` = 启动后还没跑过（首轮延后 45s） |
 | `canary_model` | 本次用的免费模型（默认 `glm-5.3-flash`） |
-| `canary_error` | 失败原因；`skipped: …` 表示池忙 / 没账号，结论保留上一次 |
+| `canary_error` | 失败原因；`skipped: …` 表示本次不计结论（池忙 / 没账号 / **出口预检未通过走了直连**——
+直连撞 DNS 污染必超时，那不是上游结论），结论保留上一次 |
 
 没有可用账号或全池并发满时跳过（不刷新结论），不消耗 Theos。
 

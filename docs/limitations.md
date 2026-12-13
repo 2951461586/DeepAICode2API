@@ -62,6 +62,9 @@
   响应头依旧没有任何 hint，只能看 body 的 `error.code`。结论：**换 Key 没用，换住宅出口有用**
   （但要能**粘住**一个已验过的 IP：共享轮换出口的出口 IP 会被重分配，落到被标记的 IP 上就又是 401；
   完整读数与网关层实验见 `docs/recon.md` §4.3.5 / `docs/changes/entries-091-114.md` §108）；
+- **`check_in_refused`（`DeepAI models are temporarily unavailable`）是账号级节流，不是出口判死**：
+  同一把 Key 在几分钟内打上百次 `/theos` 后会全量返回它，换出口无用、等一段时间自愈。
+  批量筛出口 / 判死的口径见 [pool.md](pool.md) §6.3；
 - **单实例部署**：号池、限流桶、在途计数都在进程内存里，状态文件是单写者
   （`tmp + fsync + rename`）。不要把同一个 `DEEPAI2API_DATA_PATH` 挂给多个副本
   同时写，也不要期待多副本之间共享调度状态——横向扩展需要外置存储，当前不在范围内；

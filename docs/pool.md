@@ -47,6 +47,16 @@
 - 多样化出口有价值：每日免费 Theos 是**按网络（出口 IP）限额**发放的
   （见 `docs/recon.md` 的 `network_bound`），把 14 个号分散到 12 个出口后，
   有额度的账号从 5 个提升到 10 个。
+- **出口是否可用只能实测，且按「出口 IP」去重，不按国别**（2026-12-13 全量筛选，58 国各建 1 条、
+  真实 `/theos` 判活）：干净 **5 国**（`cl` / `tw` / `dz` / `mx` / `co`）、`not_available` **38 国**、
+  **8 国根本没有隧道**（`br` / `pk` / `ke` / `ma` / `tn` / `pl` / `no` / `fr`，取不到出口 IP）。
+  同一国家不同客户端的对端行为也不同：`cl` 永远落同一个 IP（`rotate-exit` 也换不动），
+  而 `tw` / `dz` / `mx` / `co` 每次新建就换 IP —— 所以「多出口」是能拿到的，前提是**按 IP 判重**，
+  否则同一对端会被当成两条出口（会让 `POOL_TARGET` 失效）。明细见 `docs/changes.md` 条目 128。
+- **`check_in_refused` 是账号级节流，不是出口判死**：同一把 Key 在几分钟内打了 ~95 次 `/theos`
+  后开始全量返回 `{"type":"check_in_refused","message":"DeepAI models are temporarily unavailable…"}`，
+  而同期网关用别的号照常 200。批量筛出口 / 判死时不要用同一把 Key 狂打（`pool-heal.py` 的
+  `curl_ok` 用的就是同一把 `/root/.sk`，撞上节流会把好出口全判死，增补验证应走网关 `admin checkin`）。
 
 ### 6.4 机器指纹（为什么每号一个）
 
