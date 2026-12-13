@@ -84,13 +84,20 @@ func (s *Server) Canary(ctx context.Context) error {
 
 	ctx, cancel := context.WithTimeout(ctx, canaryBudget)
 	defer cancel()
-	resp, _, err := s.openModel(ctx, deepai.PathChat, body, "", "", "", false, false)
+	resp, acct, err := s.openModel(ctx, deepai.PathChat, body, "", "", "", false, false)
 	if err != nil {
 		// 全池并发满 / 池里没有可调度号：是容量或配置问题，不是上游变更，
 		// 不刷新结论（否则高峰期每小时都会报一次假失败）。
 		var he *deepai.HTTPError
 		if errors.As(err, &he) && he.Status == 429 {
 			s.noteCanarySkip("号池忙: " + he.Error())
+			return nil
+		}
+		// 出口没通过预检时这次请求走的是直连（本机直连撞 DNS 污染必超时）。
+		// 直连的失败不是上游结论，记进去只会让自检天天报假失败 ——
+		// 2026-12-13 实测：canary 三天 0 次通过，同期真实请求一直 200。
+		if acct != nil && proxyKey(acct) != "" && !s.proxyUsable(acct) {
+			s.noteCanarySkip("出口预检未通过，本次走直连，不计结论")
 			return nil
 		}
 		s.noteCanary(model, err)

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"deepaicode2api/internal/deepai"
 )
 
 // canary 是「上游还跑得通吗」的唯一自动证据：它必须真的走完整链路
@@ -74,6 +76,27 @@ func TestCanaryFailureSurfacesOnHealth(t *testing.T) {
 	}
 	if msg, _ := body["canary_error"].(string); msg == "" {
 		t.Fatal("失败时应带 canary_error 供排障")
+	}
+}
+
+// 出口没通过预检时请求会退直连（本机直连撞 DNS 污染必超时）。这种失败不是
+// 上游结论：自检必须跳过而不是记成 canary_ok=false，否则天天报假失败。
+func TestCanarySkipsWhenExitUnprobed(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {})
+	s, _ := newTestServer(t, u)
+	// 直连目标指向没人监听的端口：模拟「直连穿不出去」。
+	s.Up.Origin = "http://127.0.0.1:1"
+	s.Store.UpdateAccounts(func(a *deepai.Account) bool {
+		a.Proxy = "http://127.0.0.1:9"
+		return true
+	})
+
+	if err := s.Canary(context.Background()); err != nil {
+		t.Fatalf("出口预检未通过时自检应跳过，不该报错: %v", err)
+	}
+	_, _, _, msg := s.canarySnapshot()
+	if !strings.HasPrefix(msg, "skipped: 出口预检未通过") {
+		t.Fatalf("canary_error = %q，期望 skipped: 出口预检未通过…", msg)
 	}
 }
 

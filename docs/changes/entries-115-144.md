@@ -500,3 +500,48 @@ GHCR 只留 v0.2.9 / v0.3.0。部署后首轮 canary `canary_ok=true`（`glm-5.3
 `/healthz` 的 `encrypted=false`，即 12 个上游 Key 仍明文落盘（0600）。开启要「停服务 →
 备份 → `-seal -yes`」，主密钥丢失即号池不可恢复，属于需要单独确认的运维动作。
 付费模型真调（扣 Theos）同样未做。
+
+## 128. 2026-12-13 全池被判 VPN 的数据面中断：出口池 cl 优先 + canary 不再把直连失败当上游结论（v0.3.0 之后）
+
+**现象**（2026-12-13 17:58 起）：`/v1/chat/completions` 全量 `401 not_available`
+（`DeepAI is not available with a VPN`），最后一次成功 200 是 17:53；`/healthz`
+仍是 `ready=12 / degraded=0 / lane_upstream=9`，只有 `canary_ok=false` 报出了真相。
+另一条被忽略的信号：canary 从 v0.3.0 上线起**三天 0 次通过**，而同期真实请求一直 200
+（12-12 单日 409 次 200）。
+
+**三层根因**：
+
+1. **出口侧**：`/etc/deepaicode2api.pool.txt` 只剩 2 条 `deepai-heal-ar` / `-il`（AR / IL），
+   12 个号全绑在它们上，两条都被上游按出口 IP 判 VPN。pool-heal 18:05 / 18:35 两轮
+   按 126 条的口径正确判断「全池都被判 VPN → 本轮不动」，18:39 增补又失败。
+2. **增补策略**：`create_exit()` 的国别是 `COUNTRIES[(time()+i*7) % 58]` 轮转，20 次采样
+   撞不到几次 `cl`。手工实测同一时刻新建：`cl` 的 `/theos` 直接回余额（干净），
+   `us` / `gb` 立刻 `not_available` —— 供给没耗尽（账号 pro，建 client 正常），
+   是选国别的命中率问题。另实测 `cl` 只有一个住宅对端 IP（新建 10 条全是
+   `152.231.78.133`，`rotate-exit` 三次也不变），所以池子最多只能有 1 条干净出口。
+3. **自检口径**：出口预检未落地时请求会退直连，本机直连撞 DNS 污染必然 `dial tcp … timeout`；
+   canary 把这种失败记成「上游自检失败」，于是天天报假失败，真正该报警时反而没人信。
+
+**改动**：
+
+1. `scripts/pool-heal.py`：`create_exit()` 的国别从 `COUNTRIES[i % len(COUNTRIES)]` 取，
+   `cl` 在首位 → 每次先试 cl（一行，注释写明实测依据）。
+2. `internal/server/canary.go`：失败分支里若「选中的号绑了出口但预检未通过」，
+   记 `noteCanarySkip`（`skipped: 出口预检未通过，本次走直连，不计结论`）而不刷新结论；
+   回归用例 `TestCanarySkipsWhenExitUnprobed` 用「直连指向无人监听端口 + 绑一个未预检出口」钉住。
+3. **仓库补齐线上手改**：`/root/pool_heal.py` 有一处只存在于生产的 `FOREIGN_PREFIXES` /
+   `foreign()` 保护（`glados-*` client 属于别的任务，任何清理路径都不许删）。仓库版本
+   没有它，下次照文档「把仓库脚本拷到线上」就会删掉别人的 client —— 已按生产实现补进
+   `scripts/pool-heal.py`（三条清理路径全部加 `not foreign(...)`）。
+
+**止血（线上，未重启服务）**：建 1 条 `cl` client → `/theos` 预筛 → 原子写池文件
+（mtime 热重载）→ `assign-proxy reassign` 把 12 个号分到这一条 → 网关 checkin 验号
+`2/3 ok`（第一个号是预检未落地的直连回退，随后恢复）→ 公网真调 3 次 200（2.0–3.4s）。
+19:20 canary `recovered=true`，`/healthz` 回到 `ready=12 / degraded=0 / canary_ok=true`。
+顺手把线上脚本换成仓库版（sha256 双侧一致、`--selfcheck` 通过、旧版留
+`/root/pool_heal.py.bak-20261213`）。
+
+**未做**：`POOL_TARGET` 仍是 3 —— cl 只有一个对端 IP，增补每 3 小时会建 20 条同 IP 候选
+再删掉（走的是既有的增补冷却），噪声可接受，且供给恢复时能自动用上第二条出口。
+两个负余额号（`f4c3e26c8cc7ab1b` −15.81、`c142913a50f12af3` −0.048）未处理：免费模型不受影响，
+付费模型本来就会被 `requireQuota` 挡掉。

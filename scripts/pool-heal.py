@@ -42,6 +42,13 @@ COUNTRIES = [
     "tr", "ua", "kz", "jp", "kr", "sg", "my", "au", "nz", "us", "ca", "gb", "de", "fr",
     "es", "it", "ch",
 ]
+FOREIGN_PREFIXES = ("glados",)  # 别的任务（GLaDOS 签到出口）的 client，不归本池管，任何清理路径都不许删
+
+
+def foreign(desc):
+    return (desc or "").strip().lower().startswith(FOREIGN_PREFIXES)
+
+
 EXIT_ERRORS = (
     "not_available", "no-body", "timeout", "timed out", "connection reset",
     "context deadline", "dial tcp", "parse-fail", "EOF",
@@ -190,7 +197,9 @@ def create_exit(avoid=None):
     """新建一条共享隧道并预筛；返回 (url, client_id) 或 None。
     avoid 里是池子已在用的出口 IP（空串表示这次取不到，不参与比较）。"""
     for i in range(CREATE_TRIES):
-        cc = COUNTRIES[(int(time.time()) + i * 7) % len(COUNTRIES)]
+        # 从 COUNTRIES[0] 开始取（cl 在首位）：2026-12-13 实测只有 cl 住宅对端干净，
+        # us / gb 等一律 not_available；原先按时间取模轮转，20 次里撞不到几次 cl。
+        cc = COUNTRIES[i % len(COUNTRIES)]
         r = ur_api(
             "/network/auth-client",
             {
@@ -262,7 +271,7 @@ def try_replace(url, ids):
             write_pool(kept)
             for aid in ids[1:]:
                 admin("/admin/api/accounts", {"action": "assign-proxy", "id": aid, "reassign": True})
-            dead_clients = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url)]
+            dead_clients = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url) and not foreign(c[1])]
             if dead_clients:
                 ur_api("/network/remove-clients", {"client_ids": dead_clients})
             log("    换新出口", new_url.split(".")[0][-8:], "→ 迁移", len(ids), "个号")
@@ -367,11 +376,12 @@ def drop_lock():
 
 
 def prune_orphans(pool):
-    """UR 账号侧只留池子里的出口（计划上限是按 active proxy 算的，留垃圾会挡住增补）。"""
+    """UR 账号侧只留池子里的出口（计划上限是按 active proxy 算的，留垃圾会挡住增补）。
+    例外：description 命中 FOREIGN_PREFIXES 的 client 属于其它消费方，不删。"""
     if not pool:
         return
     keep = {ekey(u) for u in pool}
-    orphans = [c[0] for c in ur_clients() if ekey(c[2]) not in keep]
+    orphans = [c[0] for c in ur_clients() if ekey(c[2]) not in keep and not foreign(c[1])]
     if orphans:
         ur_api("/network/remove-clients", {"client_ids": orphans})
         log("  清掉池外 UR client", len(orphans))
@@ -490,7 +500,7 @@ def main():
                 if not ids:
                     # 无主死出口：直接从池里摘掉并删 UR client
                     write_pool([u for u in read_pool() if ekey(u) != ekey(url)])
-                    orphan = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url)]
+                    orphan = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url) and not foreign(c[1])]
                     if orphan:
                         ur_api("/network/remove-clients", {"client_ids": orphan})
                     log("    已清理无主出口")
