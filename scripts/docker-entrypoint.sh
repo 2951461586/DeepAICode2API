@@ -15,6 +15,25 @@ set -e
 
 echo "[entrypoint] uid=$(id -u) user=$(id -un) home=${HOME:-?}"
 
+# Altare 的 files API 根目录与容器的持久数据卷不一定同一处（dataPath=/data），
+# 先打印一眼；SEED_DEBUG=1 时把两边目录都摊出来，用于定位。
+if [ "${SEED_DEBUG:-0}" = "1" ]; then
+	for d in /data /app /home/app /root; do
+		echo "[seed] $d: $(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
+	done
+fi
+
+# 种子文件：app home 里的 deepaicode2api-data.json / pool.txt / mihomo/config.yaml
+# 在 /data 缺状态文件时补进去（SEED_FROM_HOME=1 则无条件覆盖一次）。
+for src in /app /home/app /root; do
+	[ -f "$src/deepaicode2api-data.json" ] || continue
+	if [ "${SEED_FROM_HOME:-0}" = "1" ] || [ ! -f /data/deepaicode2api-data.json ]; then
+		cp -a "$src"/. /data/ 2>/dev/null || true
+		echo "[seed] copied $src -> /data"
+	fi
+	break
+done
+
 # 住宅出口：/data/mihomo/config.yaml 存在就拉一份 mihomo，池文件里的
 # http://127.0.0.1:1796x 才有落地。没传配置时整段跳过，行为与旧镜像一致。
 # 用循环兜住崩溃：mihomo 死了网关照旧能跑，但会退回直连被上游判 VPN，
