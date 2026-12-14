@@ -25,6 +25,18 @@ RUN apk add --no-cache curl \
     && install -m 0755 "/tmp/tailscale_${TS_VERSION}_${TARGETARCH}/tailscale" /usr/local/bin/tailscale \
     && install -m 0755 "/tmp/tailscale_${TS_VERSION}_${TARGETARCH}/tailscaled" /usr/local/bin/tailscaled
 
+FROM alpine:3.20 AS mm
+# 住宅出口代理：号池的 PROXY_POOL 指向 127.0.0.1:1796x，所以 mihomo 必须跟网关同容器。
+# 只在 /data/mihomo/config.yaml 存在时启动（见 docker-entrypoint.sh），没传配置时行为不变。
+# shortcut: 只钉版本、不校验 sha256；要防供应链就补一条 sha256sum。
+ARG TARGETARCH=amd64
+ARG MIHOMO_VERSION=1.19.35
+# hadolint ignore=DL3018
+RUN apk add --no-cache curl \
+    && curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERSION}/mihomo-linux-${TARGETARCH}-v${MIHOMO_VERSION}.gz" -o /tmp/mihomo.gz \
+    && gunzip -f /tmp/mihomo.gz \
+    && install -m 0755 /tmp/mihomo /usr/local/bin/mihomo
+
 FROM alpine:3.20
 
 # hadolint ignore=DL3018
@@ -36,6 +48,7 @@ RUN apk add --no-cache ca-certificates tzdata su-exec \
 COPY --from=ts /usr/local/bin/tailscale /usr/local/bin/tailscale
 COPY --from=ts /usr/local/bin/tailscaled /usr/local/bin/tailscaled
 COPY --from=build /out/deepaicode2api /usr/local/bin/deepaicode2api
+COPY --from=mm /usr/local/bin/mihomo /usr/local/bin/mihomo
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 

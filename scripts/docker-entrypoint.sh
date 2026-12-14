@@ -15,6 +15,22 @@ set -e
 
 echo "[entrypoint] uid=$(id -u) user=$(id -un) home=${HOME:-?}"
 
+# 住宅出口：/data/mihomo/config.yaml 存在就拉一份 mihomo，池文件里的
+# http://127.0.0.1:1796x 才有落地。没传配置时整段跳过，行为与旧镜像一致。
+# 用循环兜住崩溃：mihomo 死了网关照旧能跑，但会退回直连被上游判 VPN，
+# 与其等症状出现，不如 5 秒后自己拉起来。
+if [ -f /data/mihomo/config.yaml ]; then
+	mkdir -p /data/mihomo
+	(
+		while :; do
+			mihomo -d /data/mihomo -f /data/mihomo/config.yaml >>/data/mihomo.log 2>&1 || true
+			echo "[mihomo] exited, restarting in 5s" >>/data/mihomo.log
+			sleep 5
+		done
+	) &
+	echo "[mihomo] started (config=/data/mihomo/config.yaml)"
+fi
+
 if [ -n "${TS_AUTHKEY:-}" ]; then
 	TS_SOCK=/tmp/tailscaled.sock
 	TS_STATE_DIR=/data/tailscale

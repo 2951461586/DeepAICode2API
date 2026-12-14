@@ -561,3 +561,26 @@ GHCR 只留 v0.2.9 / v0.3.0。部署后首轮 canary `canary_ok=true`（`glm-5.3
 `/root/ur-screen.json` 与仓库 `exports/ur-screen-20261213.json`，均已 gitignore）：要复用得先把
 「按出口 IP 去重 + 网关验号」固化进 `pool-heal.py` 的增补路径（现在它仍按国别轮转 + `curl_ok` 预筛，
 撞上节流时会整轮白跑）。
+
+## 129. 2026-12-14 迁移验证：Altare 上跑通网关，出口与号池原样不动（v0.3.2）
+
+**背景**：liziai 是唯一的生产 VM，想确认「换成 Altare 的机器能不能直接跑」，而不是先猜。
+
+**做法**：Altare Go 机器（Debian 13 / nl-ams）+ 同容器外跑的 mihomo（teleapi 三条 listener）
++ 线上加密状态文件（同一把 `DEEPAI2API_MASTER_KEY`，指纹 `a826ce52`）→ 隔离变量：
+唯一变化的是入口主机，出口 IP 实测与 liziai 逐条相同（`133.169.3.135` / `173.213.99.167` /
+`9.142.248.154`）。
+
+**结果**：`/healthz` v0.3.1 / ready 12 / degraded 0 / lane 9 / lane_upstream 9 / models 32 /
+canary_ok true（首轮自检通过）；chat + responses 共 6 次、muse-ember 流式 5 次（最长 47s）
+**11 次全 200**，无 401 / 502。结论：上游只认出口信誉，不认 Altare 入口主机。
+
+**落到镜像**（v0.3.2，两人两处改动）：`Dockerfile` 加入 mihomo（`MIHOMO_VERSION` 钉版本，
+只做 gzip 下载不校验 sha256，是已知 shortcut）；`scripts/docker-entrypoint.sh` 在
+`/data/mihomo/config.yaml` 存在时用循环拉起 mihomo（崩了 5 秒自愈），没有配置时整段跳过，
+旧镜像行为不变。这样 Altare Docker App 的数据目录 `/data` 同时装状态文件、出口配置与池文件，
+换 tag 只替换数据目录以外的文件。
+
+**未做 / 已知限制**：Go 机器 12h 上限、无 systemd，只能试跑（文件靠 `altr go save` 成镜像跨命周期，
+没有持久卷）；Workstation 是真 VM（持久盘 + systemd）但伦敦档期不定；Sandboxes 在本账号返 403 未开通；
+Docker App 容器仍是 uid 10001，tailscaled 起不来，所以出口只能走同容器 mihomo 或公网 URL。

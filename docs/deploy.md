@@ -102,6 +102,47 @@ sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，
 
 ---
 
+## 九·三、部署到 Altare（Docker App）
+
+> 2026-12-14 实测通过（Altare Go 机器上同构验证后迁 App）。适合「没有自己的 VM」时用，
+> 代价是容器跑在 uid 10001、没有 systemd，tailscaled 起不来（见 changes §113）——
+> 出口只能靠同容器内的 mihomo，不能用 tailnet 里的住宅出口。
+
+平台口径：Docker App 的**数据目录在重新部署镜像时保留**（`/data`），换 tag 只替换数据目录以外的文件；
+自带 `https://<name>.go.altare.global`，自有域名用 `altr domains add`。资源从团队池扣
+（免费池 6 GB 内存 / 150% CPU / 10 GB 盘 / 4 个 slot）。
+
+```bash
+# 1) 镜像：tag 推送即由 image.yml 构建（amd64 + arm64 → GHCR，包名 deepaicode2api-gw，public）
+git tag v0.3.2 && git push origin v0.3.2
+
+# 2) 建 app（数据目录 = 镜像的 VOLUME /data）
+altr docker create deepaicode2api ghcr.io/2951461586/deepaicode2api-gw:v0.3.2 \
+  --port 10087 --memory 1024 --cpu 50 --disk 3072 --location nl-ams
+
+# 3) 变量（值不要写进 shell 历史，用 --env-file）
+altr docker env set deepaicode2api DEEPAI2API_ADMIN_PASSWORD=… DEEPAI2API_MASTER_KEY=… \
+  DEEPAI_MACHINE_ID=… PROXY_POOL_FILE=/data/pool.txt
+
+# 4) 状态文件 / 出口配置 / 池文件都放 /data（持久、不进镜像）
+#    /data/deepaicode2api-data.json   （可从现有部署整份拷贝，密文需同一把 MASTER_KEY）
+#    /data/mihomo/config.yaml        （存在才会启动 mihomo，见 scripts/docker-entrypoint.sh）
+#    /data/pool.txt                  （http://127.0.0.1:1796x，一行一条）
+
+# 5) 换版本：只换 tag，/data 不动
+altr docker set deepaicode2api --tag v0.3.3
+altr docker info deepaicode2api          # digest / 最近部署
+```
+
+- 镜像里带 mihomo（`MIHOMO_VERSION` 可覆盖），入口脚本在 `/data/mihomo/config.yaml` 存在时
+  用循环拉起它（崩了 5 秒后自愈）；没传配置时整段跳过，行为与旧镜像一致。
+- 端口只支持 TCP，网关是纯 HTTP，正好够用。
+- 排查：`altr logs deepaicode2api --since 1h`（应用日志）、`/data/mihomo.log`（出口代理）。
+- **验证前置**：先用 Altare Go 机器跑同一份二进制 + 同一份 mihomo 配置，确认上游不因
+  Altare 入口主机判 VPN —— 2026-12-14 实测 17 次请求全 200，出口 IP 与 liziai 完全一致。
+
+---
+
 ## 九·五、版本与发布
 
 版本号在构建时通过 `-ldflags -X main.version=...` 注入，缺省为 `dev`：
