@@ -104,42 +104,50 @@ sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，
 
 ## 九·三、部署到 Altare（Docker App）
 
-> 2026-12-14 实测通过（Altare Go 机器上同构验证后迁 App）。适合「没有自己的 VM」时用，
-> 代价是容器跑在 uid 10001、没有 systemd，tailscaled 起不来（见 changes §113）——
-> 出口只能靠同容器内的 mihomo，不能用 tailnet 里的住宅出口。
+> 2026-12-14 落地并实测通过（v0.3.7）。容器跑在 uid 10001、没有 systemd，tailscaled 起不来
+> （见 changes §113），所以出口只能靠**同容器内的 mihomo**，不能用 tailnet 里的住宅出口。
 
-平台口径：Docker App 的**数据目录在重新部署镜像时保留**（`/data`），换 tag 只替换数据目录以外的文件；
-自带 `https://<name>.go.altare.global`，自有域名用 `altr domains add`。资源从团队池扣
+平台口径（实测 + 官方文档）：Docker App 的数据目录 `/data` 在重新部署镜像时保留；自带
+`https://<name>.go.altare.global`；自有域名用 `altr domains add`；资源从团队池扣
 （免费池 6 GB 内存 / 150% CPU / 10 GB 盘 / 4 个 slot）。
 
+**三个踩过的坑（都写进入口脚本了）**：
+
+1. **平台的 files API 与容器里的 `/data` 不是同一块存储**：`altr files put` 写的文件在容器里
+   看不见，`altr files ls` 也看不到容器自己写的状态文件。所以首启的状态与出口配置走**环境变量播种**：
+   `DEEPAI2API_SEED_STATE_B64` / `MIHOMO_CONFIG_B64`（gzip + base64，共约 29 KB，在平台 32 KB 上限内）。
+   入口脚本只在 `/data/.seed-*-done` 不存在时写一次；种下之后就可以把这两个变量删掉。
+2. **mihomo 起来需要几秒**（首次还要下订阅）：必须等池里的 `127.0.0.1:PORT` 真在听再起网关，
+   否则网关首轮出口预检失败退直连，被上游判 VPN，把号标成 error（实测 11/12 个号被标）。
+   入口脚本用 `/proc/net/tcp` 等（Alpine 的 busybox 不一定带 `nc -z`）。
+3. **池里的坏出口要摘**：2026-12-14 实测 `17961`（teleapi 美国）那条被判 VPN，只留
+   `17960` / `17962`（与 liziai 线上的 2 条一致），`assign-proxy reassign` 之后 `checkin 12/12`。
+
 ```bash
-# 1) 镜像：tag 推送即由 image.yml 构建（amd64 + arm64 → GHCR，包名 deepaicode2api-gw，public）
-git tag v0.3.2 && git push origin v0.3.2
+# 1) 镜像：tag 推送即由 image.yml 构建（amd64 + arm64 → GHCR，包 public）
+git tag v0.3.7 && git push origin v0.3.7
 
 # 2) 建 app（数据目录 = 镜像的 VOLUME /data）
-altr docker create deepaicode2api ghcr.io/2951461586/deepaicode2api-gw:v0.3.2 \
+altr docker create deepaicode2api ghcr.io/2951461586/deepaicode2api-gw:v0.3.7 \
   --port 10087 --memory 1024 --cpu 50 --disk 3072 --location nl-ams
 
-# 3) 变量（值不要写进 shell 历史，用 --env-file）
+# 3) 变量（值走 --env-file 或 MSYS2_ARG_CONV_EXCL，别让 Git Bash 把 /data 改成 D:/）
 altr docker env set deepaicode2api DEEPAI2API_ADMIN_PASSWORD=… DEEPAI2API_MASTER_KEY=… \
-  DEEPAI_MACHINE_ID=… PROXY_POOL_FILE=/data/pool.txt
+  DEEPAI_MACHINE_ID=… PROXY_POOL=http://127.0.0.1:17960,http://127.0.0.1:17962
+# 首启播种（只在第一次需要；种完即可 unset）：
+#   DEEPAI2API_SEED_STATE_B64=$(gzip -9c 状态文件 | base64 -w0)
+#   MIHOMO_CONFIG_B64=$(gzip -9c mihomo config.yaml | base64 -w0)
 
-# 4) 状态文件 / 出口配置 / 池文件都放 /data（持久、不进镜像）
-#    /data/deepaicode2api-data.json   （可从现有部署整份拷贝，密文需同一把 MASTER_KEY）
-#    /data/mihomo/config.yaml        （存在才会启动 mihomo，见 scripts/docker-entrypoint.sh）
-#    /data/pool.txt                  （http://127.0.0.1:1796x，一行一条）
-
-# 5) 换版本：只换 tag，/data 不动
-altr docker set deepaicode2api --tag v0.3.3
-altr docker info deepaicode2api          # digest / 最近部署
+# 4) 换版本：只换 tag，/data 不动
+altr docker set deepaicode2api --tag v0.3.8
+altr docker info deepaicode2api            # digest / 最近部署
+altr logs deepaicode2api --since 10m       # 应用日志 + [mihomo] 启动日志
 ```
 
-- 镜像里带 mihomo（`MIHOMO_VERSION` 可覆盖），入口脚本在 `/data/mihomo/config.yaml` 存在时
-  用循环拉起它（崩了 5 秒后自愈）；没传配置时整段跳过，行为与旧镜像一致。
-- 端口只支持 TCP，网关是纯 HTTP，正好够用。
-- 排查：`altr logs deepaicode2api --since 1h`（应用日志）、`/data/mihomo.log`（出口代理）。
-- **验证前置**：先用 Altare Go 机器跑同一份二进制 + 同一份 mihomo 配置，确认上游不因
-  Altare 入口主机判 VPN —— 2026-12-14 实测 17 次请求全 200，出口 IP 与 liziai 完全一致。
+- 网关校验：`curl https://<app>.go.altare.global/healthz` 期望
+  `accounts=12 ready=12 degraded=0 lane_upstream=9 models=32 encrypted=true canary_ok=true`。
+- 账号被误标 error 时：`POST /admin/api/accounts {"action":"clear-errors"}` + `POST /admin/api/checkin {}`。
+- 镜像里 mihomo 的版本由 `MIHOMO_VERSION` 决定，只钉版本不校验 sha256。
 
 ---
 

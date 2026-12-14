@@ -584,3 +584,12 @@ canary_ok true（首轮自检通过）；chat + responses 共 6 次、muse-ember
 **未做 / 已知限制**：Go 机器 12h 上限、无 systemd，只能试跑（文件靠 `altr go save` 成镜像跨命周期，
 没有持久卷）；Workstation 是真 VM（持久盘 + systemd）但伦敦档期不定；Sandboxes 在本账号返 403 未开通；
 Docker App 容器仍是 uid 10001，tailscaled 起不来，所以出口只能走同容器 mihomo 或公网 URL。
+
+**补：真正上 Altare Docker App（v0.3.2 → v0.3.7）**。账号原先 `altr docker create` 报 403，
+是团队没做 App 验证；验证通过后走通，三个坑都在部署中实测到并修掉：
+① 平台的 files API 与容器 `/data` 是两块存储 → 状态与 mihomo 配置改走环境变量播种
+（`DEEPAI2API_SEED_STATE_B64` / `MIHOMO_CONFIG_B64`，gzip+base64 共 29 KB，落 `.seed-*-done` 只种一次）；
+② mihomo 绑定 listener 需要几秒，网关抢跑会把首轮预检判失败、退直连被上游判 VPN，把 11/12 个号标 error
+→ 入口脚本等 `/proc/net/tcp` 里池端口真的 LISTEN 再起网关；③ 池子加了 `17961`（teleapi 美国）那条被判 VPN，
+摘掉只留 `17960` / `17962` 后 `checkin 12/12`、`ready 12 / degraded 0`，chat 与流式 responses 全 200。
+删掉播种变量重启后仍是 12 号 ready —— 证明 `/data` 跨重启持久。
