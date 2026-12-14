@@ -48,6 +48,10 @@ if [ -f /data/mihomo/config.yaml ]; then
 		done
 	) &
 	echo "[mihomo] started (config=/data/mihomo/config.yaml)"
+	# 启动 3 秒后把 mihomo 自己的日志摊到 stdout：平台的 files API 读不到 /data，
+	# 出口不生效时只能靠这几行判断是订阅没下来还是节点被拒。
+	sleep 3
+	tail -n 20 /data/mihomo.log 2>/dev/null | sed 's/^/[mihomo] /' || true
 fi
 
 if [ -n "${TS_AUTHKEY:-}" ]; then
