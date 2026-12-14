@@ -48,9 +48,23 @@ if [ -f /data/mihomo/config.yaml ]; then
 		done
 	) &
 	echo "[mihomo] started (config=/data/mihomo/config.yaml)"
-	# 启动 3 秒后把 mihomo 自己的日志摊到 stdout：平台的 files API 读不到 /data，
+	# 等 PROXY_POOL 里每个 127.0.0.1:PORT 真的在听（首次要下订阅，实测 6–45s）。
+	# 不等的话网关首轮出口预检会失败、退直连，被上游判 VPN 后把号标成 error
+	# （2026-12-14 实测 11/12 个号被标）。用 /proc/net/tcp 而不是 nc -z：
+	# Alpine 的 busybox 不一定带 -z。
+	for p in $(printf '%s' "${PROXY_POOL:-}" | tr ',; ' '\n\n\n' |
+		sed -n 's#.*127\.0\.0\.1:\([0-9]*\).*#\1#p'); do
+		hex=$(printf '%04X' "$p")
+		i=0
+		while [ "$i" -lt 60 ]; do
+			grep -q ":$hex 00000000:0000 0A" /proc/net/tcp 2>/dev/null && break
+			i=$((i + 1))
+			sleep 1
+		done
+		echo "[mihomo] port $p ready after ${i}s"
+	done
+	# 等完再把 mihomo 自己的日志摊到 stdout：平台的 files API 读不到 /data，
 	# 出口不生效时只能靠这几行判断是订阅没下来还是节点被拒。
-	sleep 3
 	tail -n 20 /data/mihomo.log 2>/dev/null | sed 's/^/[mihomo] /' || true
 fi
 
