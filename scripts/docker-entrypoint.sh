@@ -19,14 +19,18 @@ echo "[entrypoint] uid=$(id -u) user=$(id -un) home=${HOME:-?}"
 # files ls 也看不到容器自己写的状态文件），所以首启的状态与出口配置用环境变量播种：
 #   DEEPAI2API_SEED_STATE_B64  gzip+base64 的状态文件（仅 /data 缺状态文件时写入）
 #   MIHOMO_CONFIG_B64          gzip+base64 的 mihomo config（仅 /data/mihomo 缺配置时写入）
-# 两者都只做一次；之后状态就活在 /data 里，不再覆盖。
-if [ ! -f /data/deepaicode2api-data.json ] && [ -n "${DEEPAI2API_SEED_STATE_B64:-}" ]; then
+# 两者都只做一次（成功后落 .seed-*-done 标记）；之后状态就活在 /data 里，不再覆盖。
+# 用标记而不是「文件不存在才写」：首次启动往往已经由空库写过一份状态，
+# 那时播种会被跳过，反而要人工删文件。
+if [ ! -f /data/.seed-state-done ] && [ -n "${DEEPAI2API_SEED_STATE_B64:-}" ]; then
 	printf '%s' "$DEEPAI2API_SEED_STATE_B64" | base64 -d | gunzip > /data/deepaicode2api-data.json \
+		&& touch /data/.seed-state-done \
 		&& echo "[seed] state written from DEEPAI2API_SEED_STATE_B64"
 fi
-if [ ! -f /data/mihomo/config.yaml ] && [ -n "${MIHOMO_CONFIG_B64:-}" ]; then
+if [ ! -f /data/.seed-mihomo-done ] && [ -n "${MIHOMO_CONFIG_B64:-}" ]; then
 	mkdir -p /data/mihomo
 	printf '%s' "$MIHOMO_CONFIG_B64" | base64 -d | gunzip > /data/mihomo/config.yaml \
+		&& touch /data/.seed-mihomo-done \
 		&& echo "[seed] mihomo config written from MIHOMO_CONFIG_B64"
 fi
 
