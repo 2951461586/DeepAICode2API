@@ -15,24 +15,20 @@ set -e
 
 echo "[entrypoint] uid=$(id -u) user=$(id -un) home=${HOME:-?}"
 
-# Altare 的 files API 根目录与容器的持久数据卷不一定同一处（dataPath=/data），
-# 先打印一眼；SEED_DEBUG=1 时把两边目录都摊出来，用于定位。
-if [ "${SEED_DEBUG:-0}" = "1" ]; then
-	for d in /data /app /home/app /root; do
-		echo "[seed] $d: $(ls -A "$d" 2>/dev/null | tr '\n' ' ')"
-	done
+# 平台的文件 API 与容器的持久卷 /data 不是同一块存储（实测：files put 写的文件在容器里看不见，
+# files ls 也看不到容器自己写的状态文件），所以首启的状态与出口配置用环境变量播种：
+#   DEEPAI2API_SEED_STATE_B64  gzip+base64 的状态文件（仅 /data 缺状态文件时写入）
+#   MIHOMO_CONFIG_B64          gzip+base64 的 mihomo config（仅 /data/mihomo 缺配置时写入）
+# 两者都只做一次；之后状态就活在 /data 里，不再覆盖。
+if [ ! -f /data/deepaicode2api-data.json ] && [ -n "${DEEPAI2API_SEED_STATE_B64:-}" ]; then
+	printf '%s' "$DEEPAI2API_SEED_STATE_B64" | base64 -d | gunzip > /data/deepaicode2api-data.json \
+		&& echo "[seed] state written from DEEPAI2API_SEED_STATE_B64"
 fi
-
-# 种子文件：app home 里的 deepaicode2api-data.json / pool.txt / mihomo/config.yaml
-# 在 /data 缺状态文件时补进去（SEED_FROM_HOME=1 则无条件覆盖一次）。
-for src in /app /home/app /root; do
-	[ -f "$src/deepaicode2api-data.json" ] || continue
-	if [ "${SEED_FROM_HOME:-0}" = "1" ] || [ ! -f /data/deepaicode2api-data.json ]; then
-		cp -a "$src"/. /data/ 2>/dev/null || true
-		echo "[seed] copied $src -> /data"
-	fi
-	break
-done
+if [ ! -f /data/mihomo/config.yaml ] && [ -n "${MIHOMO_CONFIG_B64:-}" ]; then
+	mkdir -p /data/mihomo
+	printf '%s' "$MIHOMO_CONFIG_B64" | base64 -d | gunzip > /data/mihomo/config.yaml \
+		&& echo "[seed] mihomo config written from MIHOMO_CONFIG_B64"
+fi
 
 # 住宅出口：/data/mihomo/config.yaml 存在就拉一份 mihomo，池文件里的
 # http://127.0.0.1:1796x 才有落地。没传配置时整段跳过，行为与旧镜像一致。
