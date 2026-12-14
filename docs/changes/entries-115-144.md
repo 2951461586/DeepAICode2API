@@ -593,3 +593,8 @@ Docker App 容器仍是 uid 10001，tailscaled 起不来，所以出口只能走
 → 入口脚本等 `/proc/net/tcp` 里池端口真的 LISTEN 再起网关；③ 池子加了 `17961`（teleapi 美国）那条被判 VPN，
 摘掉只留 `17960` / `17962` 后 `checkin 12/12`、`ready 12 / degraded 0`，chat 与流式 responses 全 200。
 删掉播种变量重启后仍是 12 号 ready —— 证明 `/data` 跨重启持久。
+
+**生产切换（2026-12-14 晚）**：Altare Docker App 设为生产，liziai 侧清数据并停用。
+发布收成一条命令 `sh scripts/deploy-altare.sh vX.Y.Z`（换 tag → 等 live → `/healthz` 版本门禁，
+回滚就是上一个 tag 再跑一遍，`/data` 不动）；`scripts/deploy-vm.sh` 标为已停用，
+交接文件（gitignore）与 `docs/deploy.md` 九·三 同步改写。

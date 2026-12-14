@@ -20,6 +20,8 @@
 | 脚本 | 运行环境 | 用途 | 常用命令 |
 | --- | --- | --- | --- |
 | `release.sh` | POSIX `sh` + Go（可选 `gh`） | 校验 `vX.X.X` 版本格式、清理旧产物、交叉编译多平台二进制，按需通过 `gh` 发布 GitHub Release | `sh scripts/release.sh v0.1.32` / `sh scripts/release.sh v0.1.32 --publish` |
+| `deploy-altare.sh` | POSIX `sh` + `altr` + `gh` | **现行生产**：Altare Docker App 换镜像 tag（vX.Y.Z）→ 等 live → `/healthz` 版本门禁；回滚就用上一个 tag 再跑一遍 | `sh scripts/deploy-altare.sh v0.3.8` |
+| `deploy-vm.sh` | POSIX `sh` + Tailnet SSH | **已停用**（liziai 真 VM + systemd + 二进制，2026-12-14 切 Altare 后清数据）；留作历史参考 | — |
 | `deploy.sh` | POSIX `sh` + Docker | 单机构建 / 打不可变 tag / 启动容器 / 等待 `/healthz` 就绪；指定 `DEEPAI2API_IMAGE` 可直接回滚到旧镜像 | `sh scripts/deploy.sh v0.1.32` |
 | `deploy-workstation.sh` | POSIX `sh` + Docker | 线上工作站拉取 GHCR 多架构镜像并热切换容器（免二进制拷贝） | `sh scripts/deploy-workstation.sh <tag>` |
 | `pool-heal.py` | Python 3（部署在 VM 上，systemd timer 每 30 分钟） | 出口池自愈：用网关自身路径（单号 checkin）判定死出口 → `rotate-exit` 复活 / 新建候选 / 挪号，改 `PROXY_POOL_FILE` 热重载，不重启服务。VPN 被拒（文案里没错误码）按出口级判死，但全池同时被拒时不动 | `python3 scripts/pool-heal.py`（`POOL_TARGET` 可调目标出口数） |

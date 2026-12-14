@@ -102,10 +102,19 @@ sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，
 
 ---
 
-## 九·三、部署到 Altare（Docker App）
+## 九·三、部署到 Altare（Docker App）—— **现行生产**
 
-> 2026-12-14 落地并实测通过（v0.3.7）。容器跑在 uid 10001、没有 systemd，tailscaled 起不来
+> 2026-12-14 落地并实测通过（v0.3.7），同日切为生产，liziai 那套（`scripts/deploy-vm.sh`，
+> systemd + 二进制）停用并清数据。容器跑在 uid 10001、没有 systemd，tailscaled 起不来
 > （见 changes §113），所以出口只能靠**同容器内的 mihomo**，不能用 tailnet 里的住宅出口。
+
+**日常发布就一条命令**（换镜像 tag → 等 live → `/healthz` 版本门禁，失败会退出码 1）：
+
+```bash
+git tag v0.3.8 && git push origin v0.3.8   # 推 tag，image.yml 自动构建 amd64+arm64
+sh scripts/deploy-altare.sh v0.3.8         # 换 tag + 门禁（回滚：拿上一个 tag 再跑一遍，/data 不动）
+```
+
 
 平台口径（实测 + 官方文档）：Docker App 的数据目录 `/data` 在重新部署镜像时保留；自带
 `https://<name>.go.altare.global`；自有域名用 `altr domains add`；资源从团队池扣
