@@ -598,3 +598,33 @@ Docker App 容器仍是 uid 10001，tailscaled 起不来，所以出口只能走
 发布收成一条命令 `sh scripts/deploy-altare.sh vX.Y.Z`（换 tag → 等 live → `/healthz` 版本门禁，
 回滚就是上一个 tag 再跑一遍，`/data` 不动）；`scripts/deploy-vm.sh` 标为已停用，
 交接文件（gitignore）与 `docs/deploy.md` 九·三 同步改写。
+
+## 130. 2026-12-15 例行扫描：目录 32 → 33 条、上游车道观测到 10、线上 v0.3.7 健康；geonode 公开免费代理列表实测不可用
+
+**客户端协议面**：官方 `latest.yml` 仍是 **0.3.59**（`releaseDate` 2026-12-10T04:56:18.833Z，
+两个包 sha512 与条目 125 一致），与 `internal/model/types.go` 的 `AppVersion` 一致 → 零漂移、无需同步。
+
+**模型目录**（线上 `/v1/models`，33 条 / 11 免费 / 22 付费，`default` 仍 `glm-5.3-flash`）：
+- 新增：`qwen-4-35b-a3b`（免费，max_tokens **262,144**）、`deepseek-v4.1-flash-1214`（付费 0.1 Theos）、
+  `gpt-6.3-astra`（付费 40 Theos，`api: openai-responses`，仅 `/v1/responses`）；
+- 下线：`qwen-3.8-flash`、`gpt-6.2-astra`；
+- 已按当前导出刷新 `docs/models.md`（`scripts/models-diff.py` 零漂移）、README / README.en 的启动日志样例、
+  `docs/deploy.md` 的 `/healthz` 期望值。`docs/recon.md` 是带日期的历史快照，未回改；
+- **首个小数 Theos/次 出现**（`deepseek-v4.1-flash-1214` = `0.1`）：网关只透传字符串、免费判定不受影响，
+  但 `scripts/models-diff.py` 的表格正则与 `as_int` 只吃整数（会把它当缺行、写进去后又 ValueError），
+  已改成 `as_num` + 允许小数。
+
+**线上部署**：Altare Docker App `deepaicode2api` 仍 `live`（v0.3.7，digest `3d0fa4df…`），
+`/healthz`：`ready=12 degraded=0 blocked=0 encrypted=true canary_ok=true models=33`，
+唯一新信号是 `lane_upstream=10` / `lane=9` / `lane_drift=1` —— 上游 `/theos` 已回报车道 10
+（客户端 0.3.59 仍发 9、上游仍放行，canary 与真实请求都正常），按既有口径只观测不自动抬车道，
+等带车道 10 的客户端发布后白盒复核再跟。
+
+**geonode 公开代理列表（500 条）评估：不接入线上出口池**：
+- 结构上就不是「住宅池」：`elite` 311 条里大量是 Oracle / OVH / Contabo / Hetzner / Vultr 等托管 ASN
+  （78 条明确托管商），上游对这类出口的历史表现就是 `401 not_available`（判 VPN）；另有 185 条 `transparent`、79 条 `socks4`（网关不支持 socks4）；
+- 实测 500 条全量（8s 超时、60 并发）打 `https://api.deepai.org/deepai_code/models`：**0 条拿到真实上游响应**
+  （全部连接超时 / 隧道拒绝 / 407 / 上游直接断开），`upTime` / `responseTime` 字段不可信；
+- 结论：`PROXY_POOL` / `PROXY_POOL_FILE` 支持 `http(s)://` 与 `socks5://`，格式上传得进，但这个列表
+  没有可用性也没有「住宅」属性，免费公共代理还被上游风控与中间人干扰，进池只会把 12 个号一起拖成
+  `not_available`。仍维持 mihomo 里那 3 条实测住宅出口（`17960` / `17962` 等，条目 128/129）。

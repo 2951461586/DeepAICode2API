@@ -8,9 +8,9 @@
 ## 二、支持的模型
 
 模型目录**完全由上游下发**：网关只做缓存与别名，上游新增或下线模型都无需改代码。
-下表是 **2026-12-12** 从线上 `/v1/models` 导出的实时目录（32 个：11 免费 / 21 付费，
-`default` 仍 `glm-5.3-flash`）。核对方式：`sh scripts/models-diff.sh`（与线上逐字段比对）；
-历次目录变更（31→32、改名、改价、下线）见 [changes.md](changes.md) 条目 118–125。
+下表是 **2026-12-15** 从线上 `/v1/models` 导出的实时目录（33 个：11 免费 / 22 付费，
+`default` 仍 `glm-5.3-flash`）。核对方式：`python3 scripts/models-diff.py <导出.json> docs/models.md`；
+历次目录变更（31→32→33、改名、改价、下线）见 [changes.md](changes.md) 条目 118–130。
 
 > `compaction`（上下文压缩策略）是 0.3.59 客户端**可选**认的目录字段，上游尚未下发，
 > 网关也不解码（缺省时客户端走自带默认）。
@@ -31,7 +31,8 @@
 | `mimo-2.6-flash` | MiMo 2.6 Flash | 320,000 | 131,072 | **0** | 免费（2026-12-09 重新上线）；实测有效上限 140k |
 | `minimax-m3.1-flash` | MiniMax M3.1 Flash | 320,000 | 131,072 | **0** | 免费 |
 | `muse-ember` | Muse Ember 1.1 | 1,048,576 | 131,072 | **0** | 免费；标称 1,048,576，**实测仍 320k**（网关按 320k 处理） |
-| `qwen-3.8-flash` | Qwen 3.8 Flash | 320,000 | 128,000 | **0** | 免费 |
+| `qwen-4-35b-a3b` | Qwen 4 35B A3B | 320,000 | 262,144 | **0** | 免费（2026-12-15 新增，替代下线的 `qwen-3.8-flash`） |
+| `deepseek-v4.1-flash-1214` | DeepSeek V4.1 Flash 1214 | 320,000 | 131,072 | 0.1 | 付费（2026-12-15 新增，0.1 Theos） |
 | `mimo-2.6-pro` | MiMo 2.6 Pro | 320,000 | 131,072 | 1 | 付费（2026-12-09 起由免费改为 1 Theos） |
 | `deepseek-v4.1-flash-fast` | DeepSeek V4.1 Flash 1017 Fast | 320,000 | 131,072 | 2 | 付费 |
 | `ergo-1.0` | Ergo 1.0 | 320,000 | 131,072 | 2 | 付费（2026-12-04 起不再免费），纯文本 |
@@ -52,7 +53,7 @@
 | `muse-wonder` | Muse Wonder | 320,000 | 131,072 | 15 | 付费 |
 | `qwen-3.8-max-prime` | Qwen 3.8 Max Prime | 320,000 | 131,072 | 15 | 付费 |
 | `claude-fable-5-2` | Claude Fable 5.2 | 320,000 | 64,000 | 20 | 付费 |
-| `gpt-6.2-astra` | GPT-6.2 Astra | 320,000 | 128,000 | 40 | 付费，仅 `/v1/responses` |
+| `gpt-6.3-astra` | GPT-6.3 Astra | 320,000 | 128,000 | 40 | 付费，仅 `/v1/responses`（2026-12-15 替代下线的 `gpt-6.2-astra`） |
 
 说明：
 
@@ -66,7 +67,7 @@
 - **2026-11-14 起上游 `/deepai_code/models` 要求 `Api-Key`**：不带 Key 一律 401
   `auth_required`（此前「带不带都返回同一份目录」的结论已失效）。网关的目录刷新与
   车道探测因此都借用号池里一个账号的凭据；运维上要知道的坑见 [limitations.md](limitations.md) §10.1；
-- `gpt-6.2-astra` 的 `api` 是 `openai-responses`，必须走 `/v1/responses`，
+- `gpt-6.3-astra` 的 `api` 是 `openai-responses`，必须走 `/v1/responses`，
   用 `/v1/chat/completions` 调用会被上游拒绝；
 - 付费模型按 `Theos/次` 计量，从账号的每日额度 / 余额里扣；额度耗尽后上游返回 403（见 [pool.md](pool.md) §6.4.1）；
 - 上游若还下发 `theosPerSecond`（按秒计费），控制台会在「每秒计费」列显示，

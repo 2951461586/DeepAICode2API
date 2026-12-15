@@ -12,13 +12,14 @@ import re
 import sys
 
 ID_ROW = re.compile(
-    r"^\| `([^`]+)` \| ([^|]+)\| ([\d,]+) \| ([\d,]+) \| \*?\*?(\d+)\*?\*? \|",
+    r"^\| `([^`]+)` \| ([^|]+)\| ([\d,]+) \| ([\d,]+) \| \*?\*?(\d+(?:\.\d+)?)\*?\*? \|",
     re.M,
 )
 
 
-def as_int(raw) -> int:
-    return int(str(raw).replace(",", "").strip() or 0)
+def as_num(raw) -> float:
+    # Theos/次 可能是小数（2026-12-15 起 deepseek-v4.1-flash-1214 = 0.1）
+    return float(str(raw).replace(",", "").strip() or 0)
 
 
 def main() -> int:
@@ -39,9 +40,13 @@ def main() -> int:
         print("快照里没有模型（data 为空）", file=sys.stderr)
         return 2
 
-    with open(doc_path, encoding="utf-8") as f:
-        rows = ID_ROW.findall(f.read())
-    doc = {mid: (as_int(ctx), as_int(mx), as_int(th))
+    try:
+        with open(doc_path, encoding="utf-8") as f:
+            rows = ID_ROW.findall(f.read())
+    except OSError as e:
+        print(f"读不了文档 {doc_path}: {e}", file=sys.stderr)
+        return 2
+    doc = {mid: (as_num(ctx), as_num(mx), as_num(th))
            for mid, _name, ctx, mx, th in rows}
 
     problems = 0
@@ -53,8 +58,8 @@ def main() -> int:
         problems += 1
     for mid in sorted(set(doc) & set(live)):
         want = doc[mid]
-        got = (as_int(live[mid]["context_window"]), as_int(live[mid]["max_tokens"]),
-               as_int(live[mid]["theos_per_request"] or 0))
+        got = (as_num(live[mid]["context_window"]), as_num(live[mid]["max_tokens"]),
+               as_num(live[mid]["theos_per_request"] or 0))
         if want != got:
             print(f"! {mid}: 文档 {want} ≠ 线上 {got}（ctx, max_tokens, theos）")
             problems += 1

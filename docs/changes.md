@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| 未发版（v0.3.7 之后） | 130 | 例行扫描：客户端仍 0.3.59（零漂移）；模型目录 32 → **33**（新增 `qwen-4-35b-a3b` / `deepseek-v4.1-flash-1214` / `gpt-6.3-astra`，下线 `qwen-3.8-flash` / `gpt-6.2-astra`）并刷新 docs/models.md；线上 v0.3.7 健康，观测到 `lane_upstream=10`（只观测不抬车道）；geonode 公开代理列表 500 条实测 0 条可达，不接入出口池 |
 | v0.3.2–v0.3.7 | 129 | Altare 迁移验证：Go 机器上跑同一份二进制 + 同一份 mihomo 配置 + 线上加密状态，17 次请求全 200、出口 IP 与 liziai 逐条相同 → 上游只认出口信誉；据此把 mihomo 打进镜像（`/data/mihomo/config.yaml` 存在才启动）供 Altare Docker App 用；同日切为生产（liziai 清数据），发布收成 `scripts/deploy-altare.sh` |
 | 未发版（v0.3.0 之后） | 128 | 全池被判 VPN 的数据面中断（17:58 起全量 401，`/healthz` 仍 ready=12）：实测只有 `cl` 住宅对端干净、且只有一个对端 IP；`pool-heal.py` 新建候选改为 `cl` 优先（原先按时间取模轮转，20 次撞不到几次）；canary 不再把「出口预检未落地→退直连」的 DNS 污染超时当上游结论；仓库补上线上手改的 `foreign()`（`glados-*` client 保护）。现场换池 + reassign 后真调 200、canary `recovered=true`。同日跑全量国别筛选（58 国）：干净 5 国（cl/tw/dz/mx/co）、not_available 38 国、8 国无隧道；`check_in_refused` 是账号级节流而非出口判死。据此增补到 3 条出口（4/4/4） |
 | v0.3.0 | 127 | 例行扫描无漂移（客户端仍 0.3.59 / 车道 9 / 目录 32 条零差异、真调 200）；补**上游端到端自检 canary**（15 min 免费模型最小请求，`/healthz` 出 `canary_*`）、`/healthz` 与概览共用 `statusPayload()`、`encrypted` 改看磁盘真实状态；新增 `drift-check.sh` + `models-diff.py` + 每周 CI、`pool-heal.py --selfcheck`；文档去重（models.md 删累积复核段、split-plan 固化决策、lessons §7 黑盒测试规则） |
@@ -82,6 +83,7 @@
 
 #### 条目 115–144 → [`docs/changes/entries-115-144.md`](changes/entries-115-144.md)
 
+- 130 2026-12-15 例行扫描（客户端 0.3.59 零漂移 / 目录 32→33 / lane_upstream 10 观测 / geonode 代理列表实测 0/500 不可用）
 - 123 2026-12-08 出口池定时自愈（`scripts/pool-heal.py` + 30 分钟 timer，判死走网关路径）+ 0.3.58 本机升级与 recon 补块（无协议变更）
 - 126 2026-12-10 线上出口池更新 + `find_dead()` 认 VPN 文案（脚本侧，v0.2.9 之后）
 - 125 2026-12-10 客户端 0.3.59 同步（白盒复核协议面零变更，车道仍 9，模型目录仍 32 条零差异）（v0.2.9）

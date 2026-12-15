@@ -154,7 +154,8 @@ altr logs deepaicode2api --since 10m       # 应用日志 + [mihomo] 启动日�
 ```
 
 - 网关校验：`curl https://<app>.go.altare.global/healthz` 期望
-  `accounts=12 ready=12 degraded=0 lane_upstream=9 models=32 encrypted=true canary_ok=true`。
+  `accounts=12 ready=12 degraded=0 models=33 encrypted=true canary_ok=true`。
+  `lane_upstream` 随上游变（2026-12-15 观测到 10，网关仍发 9 且请求正常）。
 - 账号被误标 error 时：`POST /admin/api/accounts {"action":"clear-errors"}` + `POST /admin/api/checkin {}`。
 - 镜像里 mihomo 的版本由 `MIHOMO_VERSION` 决定，只钉版本不校验 sha256。
 
