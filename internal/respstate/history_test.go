@@ -252,32 +252,24 @@ func TestItemApproxTokensCalibration(t *testing.T) {
 	}
 }
 
-// TestEffectiveContextWindow 驗證按模型查表的有效窗口。
+// TestEffectiveContextWindow 驗證可用窗口按 issue #7 的 40k 上限下发。
 func TestEffectiveContextWindow(t *testing.T) {
-	want := map[string]int{
-		"mimo-2.6-flash":      140000, // 140k 完整，170k 起靜默截斷 → 保守取 140k
-		"glyph-cluster":       256000, // 260k 完整，320k 硬拒絕 → 目錄標 256k
-		"glm-5.3-flash":       320000,
-		"deepseek-v4.1-flash": 320000,
-		"qwen-3.8-flash":      320000,
-		"minimax-m3.1-flash":  320000,
-		"muse-ember":          320000,
-		"solar-mini-4":        320000,
-		"gpt-6-luna":          320000,
-		"mimo-2.6-pro":        320000,
-		"deepai-cyber":        320000,
+	want := []string{
+		"mimo-2.6-flash", "glyph-cluster", "glm-5.3-flash",
+		"deepseek-v4.1-flash", "qwen-3.8-flash", "minimax-m3.1-flash",
+		"muse-ember", "solar-mini-4", "gpt-6-luna", "mimo-2.6-pro", "deepai-cyber",
 	}
-	for id, exp := range want {
-		if got := EffectiveContextWindow(id, 320000); got != exp {
-			t.Fatalf("%s 有效窗口 = %d，期望 %d", id, got, exp)
+	for _, id := range want {
+		if got := EffectiveContextWindow(id, 320000); got != 40000 {
+			t.Fatalf("%s 有效窗口 = %d，期望 40000（issue #7 字节闸门对齐）", id, got)
 		}
 	}
-	// 未知/付費模型：min(標示, 320k)，不再硬壓 120k。
-	if got := EffectiveContextWindow("some-paid-model", 320000); got != 320000 {
-		t.Fatalf("未知模型 320k 標示應為 320000，實際 %d", got)
-	}
+	// 標示值小於上限時保留標示值。
 	if got := EffectiveContextWindow("some-paid-model", 200); got != 200 {
 		t.Fatalf("小於上限的標示應原樣保留，實際 %d", got)
+	}
+	if got := EffectiveContextWindow("some-paid-model", 0); got != 40000 {
+		t.Fatalf("標示值缺失時應用 40000，實際 %d", got)
 	}
 
 	// 全域環境覆寫（舊行為保留）。
@@ -302,9 +294,9 @@ func TestEffectiveContextWindowPerModelOverride(t *testing.T) {
 	if got := EffectiveContextWindow("mimo-2.6-flash", 320000); got != 0 {
 		t.Fatalf("按模型覆寫 mimo 設 0 應關閉上限，實際 %d", got)
 	}
-	// 未列入 JSON 的模型仍走表格/標示值。
-	if got := EffectiveContextWindow("glyph-cluster", 320000); got != 256000 {
-		t.Fatalf("未覆寫的 glyph 應為 256000，實際 %d", got)
+	// 未列入 JSON 的模型仍走 40k 上限。
+	if got := EffectiveContextWindow("glyph-cluster", 320000); got != 40000 {
+		t.Fatalf("未覆寫的 glyph 應為 40000，實際 %d", got)
 	}
 	// 全域覆寫優先於按模型。
 	t.Setenv("DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW", "100000")
@@ -314,17 +306,16 @@ func TestEffectiveContextWindowPerModelOverride(t *testing.T) {
 	// 格式錯誤的 JSON 應忽略。
 	t.Setenv("DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW", "")
 	t.Setenv("DEEPAI2API_CONTEXT_WINDOWS", `not-json`)
-	if got := EffectiveContextWindow("glm-5.3-flash", 320000); got != 320000 {
+	if got := EffectiveContextWindow("glm-5.3-flash", 320000); got != 40000 {
 		t.Fatalf("錯誤 JSON 應忽略，實際 %d", got)
 	}
 }
 
 // TestTruncationPointFollowsModelWindow 驗證 truncation:auto 的裁剪點跟著
-// 各模型上限走：同一段約 20 萬 token 的歷史，mimo-flash（140k）會被裁，
-// glm（320k）不會被裁——證明不再一律在 12 萬就提前裁剪。
+// 有效窗口（issue #7 的 40k）走：超過就裁、未超過就不裁。
 func TestTruncationPointFollowsModelWindow(t *testing.T) {
-	// 用 ItemApproxTokens 反推：產生約 200000 tokens 的 ASCII（每 token ~1.6 bytes）。
-	bigFill := strings.Repeat("a", 200000*8/5) // 320000 bytes → 約 200000 tokens
+	// 用 ItemApproxTokens 反推：產生約 60k tokens 的 ASCII（每 token ~1.6 bytes）。
+	bigFill := strings.Repeat("a", 60000*8/5)
 	items := []any{
 		msgItem("user", "開頭暗號 ZEBRA42"),
 		msgItem("user", bigFill),
@@ -334,8 +325,8 @@ func TestTruncationPointFollowsModelWindow(t *testing.T) {
 	for _, it := range items {
 		total += ItemApproxTokens(it)
 	}
-	if total < 150000 || total > 250000 {
-		t.Fatalf("測試資料 token 估算 = %d，期望約 20 萬", total)
+	if total < 45000 || total > 80000 {
+		t.Fatalf("測試資料 token 估算 = %d，期望約 6 萬", total)
 	}
 
 	// 模擬 replay 的判斷：只有 total > limit 才裁剪。
@@ -347,24 +338,22 @@ func TestTruncationPointFollowsModelWindow(t *testing.T) {
 		return cloneAnySlice(items), limit
 	}
 
-	// mimo-2.6-flash：上限 140k，20 萬歷史超限 → 應裁剪並留標記。
-	mimoOut, mimoLimit := maybeTruncate("mimo-2.6-flash")
-	if mimoLimit != 140000 {
-		t.Fatalf("mimo 上限 = %d，期望 140000", mimoLimit)
-	}
-	mimoBlob, _ := json.Marshal(mimoOut)
-	if !strings.Contains(string(mimoBlob), "自動省略") {
-		t.Fatalf("mimo 在 140k 上限應裁剪並留標記，實際未裁")
+	// 所有模型上限都是 40000，6 萬歷史超限 → 應裁剪並留標記。
+	for _, id := range []string{"mimo-2.6-flash", "glm-5.3-flash"} {
+		out, limit := maybeTruncate(id)
+		if limit != 40000 {
+			t.Fatalf("%s 上限 = %d，期望 40000", id, limit)
+		}
+		blob, _ := json.Marshal(out)
+		if !strings.Contains(string(blob), "自動省略") {
+			t.Fatalf("%s 在 40k 上限應裁剪並留標記，實際未裁", id)
+		}
 	}
 
-	// glm：上限 320k，同一段 20 萬歷史不超限 → 不應裁剪。
-	glmOut, glmLimit := maybeTruncate("glm-5.3-flash")
-	if glmLimit != 320000 {
-		t.Fatalf("glm 上限 = %d，期望 320000", glmLimit)
-	}
-	glmBlob, _ := json.Marshal(glmOut)
-	if strings.Contains(string(glmBlob), "自動省略") {
-		t.Fatalf("glm 在 320k 上限不應裁剪 20 萬歷史，卻被裁了")
+	// 小段歷史（不超 40k）不應被裁。
+	small := []any{msgItem("user", "你好"), msgItem("user", "再問一次")}
+	if EffectiveContextWindow("glm-5.3-flash", 320000) < ItemApproxTokens(small) {
+		t.Fatal("小段歷史不應超限")
 	}
 }
 
@@ -592,6 +581,8 @@ func TestReplayBodyBytesCeiling(t *testing.T) {
 	})
 
 	t.Run("环境变量可关闭字节闸门", func(t *testing.T) {
+		// token 上限调到 156k 以上，只留字节闸门决定是否放行。
+		t.Setenv("DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW", "1000000")
 		t.Setenv("DEEPAI2API_CONTEXT_BODY_BYTES", "0")
 		h, prev := newChain(t)
 		payload := map[string]any{"input": []any{msgItem("user", big)}}

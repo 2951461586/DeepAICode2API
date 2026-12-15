@@ -628,3 +628,39 @@ Docker App 容器仍是 uid 10001，tailscaled 起不来，所以出口只能走
 - 结论：`PROXY_POOL` / `PROXY_POOL_FILE` 支持 `http(s)://` 与 `socks5://`，格式上传得进，但这个列表
   没有可用性也没有「住宅」属性，免费公共代理还被上游风控与中间人干扰，进池只会把 12 个号一起拖成
   `not_available`。仍维持 mihomo 里那 3 条实测住宅出口（`17960` / `17962` 等，条目 128/129）。
+
+## 131. 2026-12-15 issue #16：Agent 无限 Shell 循环 —— 上下文声明 320k + warn 透传静默砍头（v0.3.9）
+
+**现象（线上日志）**：issue #16 报 Agent 反复执行同一批 Shell 命令、不收敛、烧额度。翻线上
+近 500 条请求日志（14:21–19:01）：同一客户端 IP 的 `/v1/messages` + `deepseek-v4.1-flash`
+会话 31 分钟内 `messages` 从 9 涨到 104、请求体 417 KB → 648 KB，最后到 **1313 条 / 1.66 MB**
+被上游 400 `This conversation exceeds the context window. Compact it to continue.`；
+期间 30 次 502 `unexpected EOF`（33–122s）、1 次 408 `This call reached its time limit.`，
+客户端拿**同一请求体**重试 4–6 次。500 条里 279 条请求体 > 196 KB（`body_near_cap`）。
+网关的 Anthropic ↔ OpenAI 工具调用转换经核对无丢块，不是网关转换 bug；也跨 6 个账号、
+与出口代理无关（符合报者「直连也一样」）。
+
+**根因**：① `/v1/models` 的 `context_window` 仍下发上游标称 320,000，客户端据此不压缩历史；
+② 上游在 ~196 KB 起静默丢掉开头 system / 最初几轮（issue #7），模型失去任务与工具使用约束
+→ 退回反复探索；③ `body_cap_mode=warn` 把这些请求原样放行，只在日志告警；
+④ 长流式跑到 30–120s 上游断流（EOF / time limit），客户端重试放大成同一工具反复执行。
+
+**改动（v0.3.9）**：
+- `internal/respstate/budget.go`：删掉 2026-11-20 那张「9 个模型 320k / mimo 140k /
+  glyph 256k」表（只探尾部、测不出砍头），统一按 `min(标称值, 40000)` 计算可用上限；
+  环境变量覆盖（全局 / 按模型）保留，供临时调整。
+- `/v1/models` 的 `deepai.context_window` 改为可用值（40000），上游标称另放
+  `catalog_context_window`，`effective_context_window` 保留为同值别名。
+- `body_cap_mode` 默认 `warn` → `reject`（`DefaultSettings` / `Normalize` 空值），
+  超限请求在选号前直接 400 `invalid_request_error`，文案含字节数、上限、
+  `issue #7 / #16` 与英文 `compact the conversation history and retry` 提示。
+- 文档（api / limitations / config）同步；测试改口径（默认 reject、声明 40000、裁剪点）。
+
+**验证**：`go test ./...` 全绿、`go vet` / gofmt 干净；上线后 `/v1/models` 检查
+`context_window=40000`、`catalog_context_window=320000`；线上设置显式写
+`body_cap_mode=reject`（旧状态文件里存着 `warn`，改默认不会自动覆盖）。
+
+**已知取舍**：生产今天仍有 `deepseek-v4.1-flash` 成功吸收 154k tokens / 4.9 MB 的个例，
+但那是同一死循环会话堆积出来的（输出仅几十 token）；按 issue #7 的 196 KB 悬崖与
+`/v1/responses` 既有字节闸门统一取 40k 最安全，需要更大窗口可用环境变量按模型放开。
+EOF / time limit 是上游侧长流式稳定性问题，本次只能靠 gate 阻断死循环、减少无谓重试。

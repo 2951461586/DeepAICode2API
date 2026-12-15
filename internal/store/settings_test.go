@@ -88,8 +88,8 @@ func TestBudgetSettingsDefaultsAndRange(t *testing.T) {
 	if def.ContextBodyBytes != DefaultContextBodyBytes {
 		t.Fatalf("ContextBodyBytes = %d，期望 %d", def.ContextBodyBytes, DefaultContextBodyBytes)
 	}
-	if def.BodyCapMode != BodyCapWarn {
-		t.Fatalf("BodyCapMode = %q，期望 %q（旧状态文件没有这个字段）", def.BodyCapMode, BodyCapWarn)
+	if def.BodyCapMode != BodyCapReject {
+		t.Fatalf("BodyCapMode = %q，期望 %q（空值/旧状态文件默认 reject，见 issue #16）", def.BodyCapMode, BodyCapReject)
 	}
 	if def.NonStreamBudget != DefaultNonStreamBudget || def.StreamIdleSec != DefaultStreamIdle || def.FirstByteSec != DefaultFirstByte {
 		t.Fatalf("预算默认值不对: %+v", def)
@@ -103,11 +103,11 @@ func TestBudgetSettingsDefaultsAndRange(t *testing.T) {
 		t.Fatalf("Runtime 空闲/首字节预算 = %v / %v", rt.StreamIdle, rt.FirstByte)
 	}
 
-	// reject 是合法模式（issue #7 的严格处置）。
-	reject := def
-	reject.BodyCapMode = BodyCapReject
-	if err := reject.Validate(); err != nil {
-		t.Fatalf("reject 应被接受: %v", err)
+	// warn 仍是合法模式（回退到只告警）。
+	warn := def
+	warn.BodyCapMode = BodyCapWarn
+	if err := warn.Validate(); err != nil {
+		t.Fatalf("warn 应被接受: %v", err)
 	}
 
 	cases := []struct {

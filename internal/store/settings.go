@@ -56,7 +56,7 @@ const (
 	MinContextBodyBytes     = 4096
 	MaxContextBodyBytes     = 64 << 20
 
-	// BodyCapWarn 只告警（既有行为）；BodyCapReject 直接 400。
+	// BodyCapWarn 只告警；BodyCapReject 直接 400（默认：避免上游静默砍头导致 Agent 死循环，issue #16）。
 	BodyCapWarn   = "warn"
 	BodyCapReject = "reject"
 )
@@ -122,10 +122,10 @@ func (s Settings) Normalize() Settings {
 	if s.ContextBodyBytes <= 0 {
 		s.ContextBodyBytes = DefaultContextBodyBytes
 	}
-	// BodyCapMode：空值（旧状态文件 / 首次启动）等同于 warn，保持既有语义。
+	// BodyCapMode：空值（旧状态文件 / 首次启动）默认 reject，见 issue #16（静默截断会让 Agent 死循环）。
 	s.BodyCapMode = strings.ToLower(strings.TrimSpace(s.BodyCapMode))
 	if s.BodyCapMode == "" {
-		s.BodyCapMode = BodyCapWarn
+		s.BodyCapMode = BodyCapReject
 	}
 	s.CORSOrigin = strings.TrimSpace(s.CORSOrigin)
 	s.FallbackModel = strings.TrimSpace(s.FallbackModel)

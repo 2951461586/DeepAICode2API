@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.9 | 131 | issue #16 排查与收口：线上 `/v1/messages` + `deepseek-v4.1-flash` 单会话 31 分钟涨到 104 → 1313 条消息 / 1.66 MB 才被上游 400（context window），期间 502 unexpected EOF / 408 time limit 被客户端原样重试 —— 根因是上游 ~196 KB 静默砍头（issue #7）叠加 `/v1/models` 仍声明 320k + `body_cap_mode=warn` 透传。改用统一可用上限 40000 下发（`context_window` 即可用值，上游标称另放 `catalog_context_window`）、`body_cap_mode` 默认 `reject`（400 文案带压缩提示） |
 | 未发版（v0.3.7 之后） | 130 | 例行扫描：客户端仍 0.3.59（零漂移）；模型目录 32 → **33**（新增 `qwen-4-35b-a3b` / `deepseek-v4.1-flash-1214` / `gpt-6.3-astra`，下线 `qwen-3.8-flash` / `gpt-6.2-astra`）并刷新 docs/models.md；线上 v0.3.7 健康，观测到 `lane_upstream=10`（只观测不抬车道）；geonode 公开代理列表 500 条实测 0 条可达，不接入出口池 |
 | v0.3.2–v0.3.7 | 129 | Altare 迁移验证：Go 机器上跑同一份二进制 + 同一份 mihomo 配置 + 线上加密状态，17 次请求全 200、出口 IP 与 liziai 逐条相同 → 上游只认出口信誉；据此把 mihomo 打进镜像（`/data/mihomo/config.yaml` 存在才启动）供 Altare Docker App 用；同日切为生产（liziai 清数据），发布收成 `scripts/deploy-altare.sh` |
 | 未发版（v0.3.0 之后） | 128 | 全池被判 VPN 的数据面中断（17:58 起全量 401，`/healthz` 仍 ready=12）：实测只有 `cl` 住宅对端干净、且只有一个对端 IP；`pool-heal.py` 新建候选改为 `cl` 优先（原先按时间取模轮转，20 次撞不到几次）；canary 不再把「出口预检未落地→退直连」的 DNS 污染超时当上游结论；仓库补上线上手改的 `foreign()`（`glados-*` client 保护）。现场换池 + reassign 后真调 200、canary `recovered=true`。同日跑全量国别筛选（58 国）：干净 5 国（cl/tw/dz/mx/co）、not_available 38 国、8 国无隧道；`check_in_refused` 是账号级节流而非出口判死。据此增补到 3 条出口（4/4/4） |

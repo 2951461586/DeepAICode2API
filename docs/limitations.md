@@ -13,10 +13,11 @@
   仍回明确 400；上下文超限时按「上下文契约」处理；
 - **目录标称 320k ≠ 实际可用 320k**：上游在请求体约 196 KB 处静默截断开头的 system /
   最初几轮（issue #7 实测；纯英文约 40k tokens，西里尔文约 69k tokens 仍可读入，
-  说明判据是字节而非 token）。网关只对 `/v1/responses` 重放路径强制
-  `DEEPAI2API_CONTEXT_BODY_BYTES`（默认 196,608 B）；`/v1/chat/completions` 与
-  `/v1/messages` 保持透明代理，超限只在日志里打 `body_bytes` / `body_near_cap`——
-  客户端仍应对长会话自行压缩历史；
+  说明判据是字节而非 token）。网关对三套协议统一执行字节闸门
+  `DEEPAI2API_CONTEXT_BODY_BYTES`（默认 196,608 B），默认 `body_cap_mode=reject`：超限直接
+  回 400 让客户端压缩（issue #16：静默砍头会让 Agent 反复重跑同一批工具，直到 ~1.6 MB 才
+  被上游 400）。`/v1/models` 的 `context_window` 也改成可用值（40000），上游标称 320,000
+  另放在 `catalog_context_window` —— 双向一致，客户端不会再照 320k 组历史；
 - `X-DeepAI-Code-Theos` 发 `9`（0.3.58 起；0.3.52–0.3.57 是 8，0.3.41–0.3.50 是 7）。上游门槛可能放宽，也可能收窄成窗口：2026-11-19 实测 ≤7 全通过、
   2026-11-25 变为 7 / 8 窗口、2026-11-28 实测 7 已返 426 仅 8 通过、2026-12-04 放宽成 ≤8、**2026-12-06 随 0.3.58 发布先开 8 / 9 窗口后收紧为仅 9 通过（7 / 8 / 10 均 426），2026-12-10 0.3.59 发布后仍是仅 9**；与上游当前车道的差异由
   `/theos` 的 `lane_version` 观测（`Server.UpstreamLane` / `LaneDrift`，控制台概览可见）；
@@ -92,13 +93,13 @@
 - **预置桌面端形状**（`preset_desktop_shape`，默认关）：对已确认需要桌面端形状的
   调用方（按 API Key 记忆 10 分钟），在首次发送前补 system 消息，省掉一次注定
   失败的 400。关闭时仍走「透传 → 400 → 补形状重试」的学习路径；
-- **请求体上限与超限处置**（v0.1.28 起，`context_body_bytes` 默认 196608、
-  `body_cap_mode` 默认 `warn`）：上游在约 196 KB 处会对请求体「静默砍头」
+- **请求体上限与超限处置**（v0.3.9 起，`context_body_bytes` 默认 196608、
+  `body_cap_mode` 默认 `reject`）：上游在约 196 KB 处会对请求体「静默砍头」
   （issue #7：保留尾部、丢掉开头的 system / 最初几轮，`usage.prompt_tokens`
-  钉在约 40k）。`warn` 只把这类请求记进日志（`body_near_cap` + WARN，阈值 90%）；
-  `reject` 则直接回 `400 invalid_request_error` 并说明字节数与上限，不再把已知会被
-  截断的请求送上去。环境变量 `DEEPAI2API_CONTEXT_BODY_BYTES` 仍可兜底（控制台
-  设置优先）；
+  钉在约 40k）。`reject` 直接回 `400 invalid_request_error` 并说明字节数、上限与
+  压缩历史提示，不再把已知会被截断的请求送上去（issue #16）；控制台可改回 `warn`
+  （只把这类请求记进日志 `body_near_cap` + WARN，阈值 90%）。环境变量
+  `DEEPAI2API_CONTEXT_BODY_BYTES` 仍可兜底（控制台设置优先）；
 - **三类超时预算**（v0.1.28 起可在控制台调）：`nonstream_budget_sec`（非流式请求
   整体预算，默认 180s、区间 30~600）取代了旧的硬编码 90s——2026-11-25 线上 6h 内
   `/v1/chat/completions` 的 60 次 504 全部落在 `ms=90000` 上；`stream_idle_sec`

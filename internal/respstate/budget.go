@@ -9,26 +9,17 @@ import (
 	"sync/atomic"
 )
 
-// perModelContextWindow 是实测得出的「例外」上限：少数模型的可靠窗口
-// 低于目录标称值，不能跟其他模型一样一律用 320k。
+// defaultEffectiveContextWindow 是网关下发的可用上下文上限（token）。
 //
-// 2026-11-20 11 个免费模型实测：
-//   - mimo-2.6-flash：140k 完整，170k 起上游静默截断，保守取 140000；
-//   - glyph-cluster：260k 完整，320k 硬拒绝，与目录 256k 一致，取 256000；
-//   - 其余 9 个免费模型：320k 完整，等于目录标称值。
+// 上游目录统一标称 320,000，但 2026-11-22 issue #7 实测：请求体约 196 KB 起上游会
+// 静默丢掉开头的 system / 最初几轮（纯英文约 40k tokens，西里尔文约 69k，判据是
+// 字节不是 token）。2026-12-15 issue #16 生产日志印证：客户端照 320k 组历史 → 头被
+// 砍掉 → Agent 反复重跑同一批 Shell，直到 1.6 MB 才被上游 400。
 //
-// 2026-12-04 目录复核：`mimo-2.6-flash` 下线（表项保留）；`ergo-1.0` 改为付费，走通用 cap。
-// 2026-12-09 目录复核：`mimo-2.6-flash` 重新上线，140k 表项继续生效；`mimo-2.6-pro` 转付费、
-// `muse-ember` 标称抬到 1,048,576，但两者实测仍只吃 320k，所以不进例外表。
-//
-// 未列在此表的模型（含付费模型）走 min(标称值, catalogContextCap)。
-var perModelContextWindow = map[string]int{
-	"mimo-2.6-flash": 140000,
-	"glyph-cluster":  256000,
-}
-
-// catalogContextCap 是目录标称值的通用上限；目前所有模型标称值皆 ≤ 320k。
-const catalogContextCap = 320000
+// 因此声明与 defaultContextBodyBytes 字节闸门对齐：可用上限按 40000 下发，超过
+// 196,608 字节的请求由 body_cap_mode=reject 直接 400，让客户端及时压缩历史。旧的
+// 「2026-11-20 实测 9 个免费模型 320k」只探尾部、测不出砍头，已废弃。
+const defaultEffectiveContextWindow = 40000
 
 // defaultContextBodyBytes 是上游请求体体积的保守上限（字节）。
 //
@@ -123,13 +114,12 @@ func contextWindowOverrides() map[string]int {
 	return ctxOverridesMap
 }
 
-// EffectiveContextWindow 返回重放时真正可用的上下文上限（按模型）。
+// EffectiveContextWindow 返回对客户端声明的真实可用上下文上限（按模型）。
 //
 // 优先顺序（高 → 低）：
 //  1. DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW：全局覆写（0/负数 = 不设上限）；
 //  2. DEEPAI2API_CONTEXT_WINDOWS：按 model id JSON 覆写；
-//  3. perModelContextWindow：实测例外表；
-//  4. min(标称值, catalogContextCap)；标称值 ≤ 0 时用 catalogContextCap。
+//  3. min(标称值, defaultEffectiveContextWindow)；标称值 ≤ 0 时用 40000。
 func EffectiveContextWindow(modelID string, catalog int) int {
 	if raw := strings.TrimSpace(os.Getenv("DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil {
@@ -147,11 +137,8 @@ func EffectiveContextWindow(modelID string, catalog int) int {
 			return n
 		}
 	}
-	if n, ok := perModelContextWindow[modelID]; ok {
-		return n
-	}
-	if catalog <= 0 || catalog > catalogContextCap {
-		return catalogContextCap
+	if catalog <= 0 || catalog > defaultEffectiveContextWindow {
+		return defaultEffectiveContextWindow
 	}
 	return catalog
 }

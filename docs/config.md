@@ -39,9 +39,9 @@
 | `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.59 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` 服务端历史暂存存活小时数（默认 `24`） |
 | `DEEPAI2API_HISTORY_MAX_ENTRIES` | `/v1/responses` 服务端历史暂存最多轮次（默认 `500`） |
-| `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | 重放有效上下文上限的全局覆写（优先级最高；默认按模型查表，见上方上下文契约；`0`/负数关闭） |
-| `DEEPAI2API_CONTEXT_WINDOWS` | 按模型覆写有效上下文上限，JSON 对象如 `{"mimo-2.6-flash":140000}`（值 `0`/负数 = 该模型不设上限；格式错误忽略） |
-| `DEEPAI2API_CONTEXT_BODY_BYTES` | 单次请求体安全上限（字节，默认 `196608` ≈ 192 KiB）：上游实测约 196 KB 起静默截断开头（issue #7）；`0`/负数关闭 |
+| `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | 上下文上限的全局覆写（优先级最高；默认统一 40000，见上方上下文契约；`0`/负数关闭） |
+| `DEEPAI2API_CONTEXT_WINDOWS` | 按模型覆写上下文上限，JSON 对象如 `{"glm-5.3-flash":320000}`（值 `0`/负数 = 该模型不设上限；格式错误忽略） |
+| `DEEPAI2API_CONTEXT_BODY_BYTES` | 单次请求体安全上限（字节，默认 `196608` ≈ 192 KiB）：上游实测约 196 KB 起静默截断开头（issue #7）；默认 `body_cap_mode=reject` 超限直接 400；`0`/负数关闭 |
 | `T3CODE_HOME` / `DEEPAI_CODE_HOME` | 桌面端数据目录 |
 
 ### 诊断工具

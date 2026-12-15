@@ -288,19 +288,21 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			"created":  now,
 			"owned_by": "deepai",
 			"deepai": map[string]any{
-				"name":              m.Name,
-				"reasoning":         m.Reasoning,
-				"input":             m.Input,
-				"context_window":    m.ContextWindow,
-				"max_tokens":        m.MaxTokens,
-				"premier":           m.Premier,
-				"free":              m.Free(),
-				"api":               m.API,
-				"theos_per_request": m.TheosPerRequest,
-				"theos_per_second":  m.TheosPerSecond,
-				// context_window 是上游目录的标称值（320,000），**不是**实际可用
-				// 上限：issue #7 实测请求体约 196 KB 起上游就静默砍掉开头。
-				// 有效值单独下发，避免改标称值后与上游目录、控制台对不上。
+				"name":                   m.Name,
+				"reasoning":              m.Reasoning,
+				"input":                  m.Input,
+				"context_window":         respstate.EffectiveContextWindow(m.ID, m.ContextWindow),
+				"catalog_context_window": m.ContextWindow,
+				"max_tokens":             m.MaxTokens,
+				"premier":                m.Premier,
+				"free":                   m.Free(),
+				"api":                    m.API,
+				"theos_per_request":      m.TheosPerRequest,
+				"theos_per_second":       m.TheosPerSecond,
+				// context_window 现在下发真实可用上限（issue #7 / #16）：上游目录标称
+				// 320,000 不可信，照它组历史会被静默砍头、Agent 反复重跑工具；上游原值
+				// 留在 catalog_context_window 供脚本对照。effective_context_window
+				// 保留为旧字段，值与 context_window 相同。
 				"effective_context_window": respstate.EffectiveContextWindow(m.ID, m.ContextWindow),
 				"context_body_bytes":       respstate.ContextBodyBytes(),
 			},

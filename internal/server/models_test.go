@@ -66,7 +66,7 @@ func TestPublicModelsExposeDeepAIMeta(t *testing.T) {
 			t.Errorf("%s: object/owned_by 错误", m.ID)
 		}
 		for _, field := range []string{
-			"name", "reasoning", "input", "context_window", "max_tokens",
+			"name", "reasoning", "input", "context_window", "catalog_context_window", "max_tokens",
 			"premier", "free", "api", "theos_per_request", "theos_per_second",
 			"effective_context_window", "context_body_bytes",
 		} {
@@ -92,13 +92,16 @@ func TestPublicModelsExposeDeepAIMeta(t *testing.T) {
 		t.Fatalf("theos_per_second 未透出: %#v", byID["paid-chat"]["theos_per_second"])
 	}
 
-	// context_window 保持上游标称值（320k/1M 原样），有效值另字段下发：
-	// issue #7 实测上游请求体约 196 KB 起静默截断，单靠标称值会误导客户端。
-	if got := byID["free-chat"]["context_window"]; got != float64(1048576) {
-		t.Fatalf("context_window 应保持上游标称值 1048576，实际 %v", got)
+	// context_window 下发真实可用上限（issue #7 / #16：上游约 196 KB 起静默砍头 → 声明 40000）；
+	// 上游标称值另存 catalog_context_window，不再直接穿给客户端。
+	if got := byID["free-chat"]["context_window"]; got != float64(40000) {
+		t.Fatalf("context_window = %v，期望 40000（defaultEffectiveContextWindow）", got)
 	}
-	if got := byID["free-chat"]["effective_context_window"]; got != float64(320000) {
-		t.Fatalf("effective_context_window = %v，期望 320000（catalogContextCap）", got)
+	if got := byID["free-chat"]["catalog_context_window"]; got != float64(1048576) {
+		t.Fatalf("catalog_context_window 应保留上游标称值 1048576，实际 %v", got)
+	}
+	if got := byID["free-chat"]["effective_context_window"]; got != float64(40000) {
+		t.Fatalf("effective_context_window = %v，期望 40000", got)
 	}
 	if got := byID["free-chat"]["context_body_bytes"]; got != float64(respstate.ContextBodyBytes()) {
 		t.Fatalf("context_body_bytes = %v，期望 %d", got, respstate.ContextBodyBytes())

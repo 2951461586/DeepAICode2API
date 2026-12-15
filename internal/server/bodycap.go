@@ -21,16 +21,16 @@ type bodyCapError struct {
 }
 
 func (e *bodyCapError) Error() string {
-	return fmt.Sprintf("请求体 %d 字节超过网关安全上限 %d 字节：上游在约 196 KB 起会静默丢掉开头的历史"+
-		"（issue #7，usage.prompt_tokens 钉在约 40k）。请压缩对话历史 / 减少 tools，"+
-		"或由管理员把设置里的「请求体超限处置」改回 warn 再透传", e.Bytes, e.Limit)
+	return fmt.Sprintf("请求体 %d 字节超过网关上下文安全上限 %d 字节：上游在约 196 KB 起会静默丢掉开头的 system 与历史"+
+		"（issue #7），表现为 Agent 反复重跑同一批工具调用（issue #16）。请压缩历史 / 减少 tools 后重试。"+
+		"This conversation exceeds the context window — compact the conversation history and retry.", e.Bytes, e.Limit)
 }
 
 // bodyCapReached 判断本次出站请求体是否超限且需要拒绝。
 //
 // 模式语义（settings.BodyCapMode）：
-//   - warn（默认）：不拦，只在达到 90% 时由 reqlog 打 body_near_cap 标记 + 告警；
-//   - reject：超过上限直接 400，不把一个已知会被上游截断的请求送上去。
+//   - reject（默认）：超过上限直接 400，不把一个已知会被上游截断的请求送上去；
+//   - warn：不拦，只在达到 90% 时由 reqlog 打 body_near_cap 标记 + 告警。
 //
 // limit <= 0 表示关闭这道闸门（ContextBodyBytes 支持显式关闭）。
 func bodyCapReached(settings store.Settings, body []byte) error {

@@ -18,8 +18,15 @@ func TestBodyCapReached(t *testing.T) {
 	big := bytes.Repeat([]byte("x"), base.ContextBodyBytes+1)
 	small := bytes.Repeat([]byte("x"), 1024)
 
-	// warn（默认）：超过上限也照常透传，由 reqlog 打 body_near_cap 标记。
-	if err := bodyCapReached(base, big); err != nil {
+	// 默认是 reject（issue #16）：超过上限直接 400，不送上游。
+	if err := bodyCapReached(base, big); err == nil {
+		t.Fatal("默认 reject 模式应拒绝超限请求体")
+	}
+
+	// warn 仍可显式配置：超过上限也照常透传，由 reqlog 打 body_near_cap 标记。
+	warn := base
+	warn.BodyCapMode = store.BodyCapWarn
+	if err := bodyCapReached(warn, big); err != nil {
 		t.Fatalf("warn 模式不应拒绝，实际 %v", err)
 	}
 

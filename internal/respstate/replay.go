@@ -143,7 +143,7 @@ func (h *Store) Replay(payload map[string]any, prevID, modelID string, contextWi
 	merged = append(merged, base[:len(base)-k]...)
 	merged = append(merged, in...)
 
-	// 有效窗口按模型实测值查表（见 EffectiveContextWindow）。
+	// 有效窗口按 issue #7 的 40k 上限（见 EffectiveContextWindow）。
 	limit := EffectiveContextWindow(modelID, contextWindow)
 	byteLimit := ContextBodyBytes()
 	instructions := jsonx.StrOf(payload["instructions"])

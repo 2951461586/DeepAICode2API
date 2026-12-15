@@ -282,7 +282,7 @@ func DefaultSettings() Settings {
 		FallbackModel: "",
 		// issue #7 / 长尾预算：显式写出默认值，与控制台回显一致。
 		ContextBodyBytes: DefaultContextBodyBytes,
-		BodyCapMode:      BodyCapWarn,
+		BodyCapMode:      BodyCapReject,
 		NonStreamBudget:  DefaultNonStreamBudget,
 		StreamIdleSec:    DefaultStreamIdle,
 		FirstByteSec:     DefaultFirstByte,
