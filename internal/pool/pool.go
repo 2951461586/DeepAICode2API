@@ -73,7 +73,12 @@ func (s *Scheduler) PickFilteredFor(accounts []*model.Account, group string, ski
 		// 确实意味着「所有可调度账号的额度都已确认非正」。
 		return nil
 	}
-	return s.pick(accounts, eligible, false)
+	// 免费模型底轮：额度用完的号只影响排序（首轮已优先健康号），但上游
+	// theos_exhausted 不拦免费模型，唯一可调度号不能被网关白拦住。
+	fallback := func(a *model.Account) bool {
+		return s.EligibleForQuota(a, group, false) && (skip == nil || !skip(a))
+	}
+	return s.pick(accounts, fallback, false)
 }
 
 // Eligible 报告账号在指定分组下是否可被调度（启用 / 未拦截 / 额度未用尽 / 分组匹配）。
@@ -82,6 +87,15 @@ func (s *Scheduler) PickFilteredFor(accounts []*model.Account, group string, ski
 // 以及「池里还有没有号」的判断必须用同一套判定，否则会出现“说有号、选不到”
 // 或“绑到一个已被拦截的号”这类不一致。
 func (s *Scheduler) Eligible(a *model.Account, group string) bool {
+	return s.EligibleForQuota(a, group, true)
+}
+
+// EligibleForQuota 是 Eligible 的额度感知版本。
+//
+// requireQuota 为 true（付费模型）时，当日额度用完的账号到 QuotaUntil 前不参与调度；
+// 为 false（免费模型）时忽略 QuotaUntil —— 上游的 theos_exhausted 只影响计量模型，
+// 免费模型不受影响（docs/recon.md），按账号级排除会白拦住唯一还能用的号。
+func (s *Scheduler) EligibleForQuota(a *model.Account, group string, requireQuota bool) bool {
 	if a == nil || !a.Enabled {
 		return false
 	}
@@ -90,9 +104,7 @@ func (s *Scheduler) Eligible(a *model.Account, group string) bool {
 	if a.Status == model.StatusBlocked {
 		return false
 	}
-	// 当日额度用完（theos_exhausted）：到点前不参与调度，避免每个请求
-	// 都白撞一次 403。过了 QuotaUntil 自动恢复，无需人工处理。
-	if a.QuotaUntil > 0 && time.Now().Unix() < a.QuotaUntil {
+	if requireQuota && a.QuotaUntil > 0 && time.Now().Unix() < a.QuotaUntil {
 		return false
 	}
 	group = strings.TrimSpace(group)
@@ -112,15 +124,8 @@ func (s *Scheduler) HasEligible(accounts []*model.Account, group string) bool {
 // 「额度未知或 > 0」的账号，与 PickFilteredFor 的硬约束保持同一口径。
 func (s *Scheduler) HasEligibleFor(accounts []*model.Account, group string, requireQuota bool) bool {
 	group = strings.TrimSpace(group)
-	now := time.Now().Unix()
 	for _, a := range accounts {
-		if a == nil || !a.Enabled || a.Status == model.StatusBlocked {
-			continue
-		}
-		if a.QuotaUntil > 0 && now < a.QuotaUntil {
-			continue
-		}
-		if group != "" && !strings.EqualFold(a.GroupName(), group) {
+		if !s.EligibleForQuota(a, group, requireQuota) {
 			continue
 		}
 		if requireQuota && !HasQuota(a) {
