@@ -72,6 +72,20 @@ func TestMarkAccountSuccessClearsError(t *testing.T) {
 	}
 }
 
+// 免费模型可落到额度用完的号上并成功；这次成功不能抹掉付费模型的避让标记。
+func TestMarkAccountSuccessKeepsQuotaUntil(t *testing.T) {
+	st := newTestStore(t)
+	p := newService(t, st, nil)
+	until := time.Now().Add(time.Hour).Unix()
+	st.UpsertAccount(&model.Account{ID: "a1", APIKey: "k1", Enabled: true, Status: "ok", QuotaUntil: until})
+
+	p.MarkResult("a1", true, "")
+
+	if got := st.Accounts()[0].QuotaUntil; got != until {
+		t.Fatalf("成功不应清除 QuotaUntil：want %d got %d", until, got)
+	}
+}
+
 func TestRecoverStaleErrors(t *testing.T) {
 	st := newTestStore(t)
 	p := newService(t, st, nil)

@@ -150,6 +150,27 @@ func TestPickFilteredForRequiresQuota(t *testing.T) {
 	}
 }
 
+// 免费模型不受 theos_exhausted 影响 (docs/recon.md)：额度用完的账号
+// 仍可被免费请求选中，付费请求仍必须避开。
+func TestQuotaExhaustedStillPickableForFreeModels(t *testing.T) {
+	s := New()
+	a := acct("q", "")
+	a.QuotaUntil = time.Now().Add(time.Hour).Unix()
+
+	if got := s.PickFilteredFor([]*model.Account{a}, "", nil, false); got == nil || got.ID != "q" {
+		t.Fatalf("free model should pick quota-exhausted account, got %v", got)
+	}
+	if got := s.PickFilteredFor([]*model.Account{a}, "", nil, true); got != nil {
+		t.Fatalf("paid model must not pick quota-exhausted account, got %v", got.ID)
+	}
+	if !s.HasEligibleFor([]*model.Account{a}, "", false) {
+		t.Fatal("free model should see quota-exhausted account as eligible")
+	}
+	if s.HasEligibleFor([]*model.Account{a}, "", true) {
+		t.Fatal("paid model should not see quota-exhausted account as eligible")
+	}
+}
+
 // HasEligibleFor 与 PickFilteredFor 必须同口径，否则「说有号、选不到」。
 func TestHasEligibleForRequiresQuota(t *testing.T) {
 	s := New()
