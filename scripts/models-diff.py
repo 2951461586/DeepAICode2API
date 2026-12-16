@@ -58,7 +58,10 @@ def main() -> int:
         problems += 1
     for mid in sorted(set(doc) & set(live)):
         want = doc[mid]
-        got = (as_num(live[mid]["context_window"]), as_num(live[mid]["max_tokens"]),
+        # v0.3.9 起 /v1/models 的 context_window 是网关裁剪后的可用值（40000），
+        # 上游标称在 catalog_context_window；文档表格列的是上游目录值。
+        ctx = live[mid].get("catalog_context_window", live[mid]["context_window"])
+        got = (as_num(ctx), as_num(live[mid]["max_tokens"]),
                as_num(live[mid]["theos_per_request"] or 0))
         if want != got:
             print(f"! {mid}: 文档 {want} ≠ 线上 {got}（ctx, max_tokens, theos）")

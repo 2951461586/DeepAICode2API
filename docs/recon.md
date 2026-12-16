@@ -6,6 +6,30 @@
 
 > 抓包时间：应用版本 **0.3.20**（车道 4，2026-11-07 发布）。
 >
+> **2026-12-16 复核到 0.3.60：唯一协议变更是车道 9 → 10（`DEEPAI_LANE_HEADERS Theos:"10"`）与 `AppVersion`，6 个头 / 端点 / Proof 输入 / 心跳 / 机器指纹 / 顶层 `openai-completions.js` 全部逐字符相同。**
+> 官方 `latest.yml`：`releaseDate` 2026-12-15T03:36:36.861Z，x64 843,110,552 B（sha512 `Z+7NQAFb…`）/ arm64 813,817,608 B（`FR2mh+hU…`），只列两个 `.exe`；下载 x64 安装包 sha512 与 `latest.yml` 逐字节一致。
+> 白盒是对 **0.3.59 → 0.3.60** 做的（0.3.59 安装包同轮下载解出：`app.asar` 36,220,909 B / 2,386 文件、`server.asar` 267,815,077 B / 25,790 文件、`binCli-BcJSXLZT.mjs` 13,206,603 B、helper `af2940d4…`，与 12-10 记录逐项吻合）。
+> 0.3.60 解出：`app.asar` **36,256,604 B** / 2,386 文件（`package.json` 0.3.60 / `t3codeCommitHash: 025c4d21e446`；`main.cjs` 4,820,634 → 4,826,759 B、`snapShot-*` 改名）、`server.asar` **294,124,224 B** / 28,147 文件（+2,357）、`binCli-8M1oDADW.mjs` **13,218,251 B**（+11,648 B，1,506 个 `//#region` 与 0.3.59 完全对应，35 个区域变更，其中 `src/deepai/*` 4 个）。
+>
+> | 复核项 | 0.3.59 | 0.3.60 |
+> | --- | --- | --- |
+> | `DEEPAI_LANE_HEADERS` | `Theos:"9"` | **`Theos:"10"`**（`Instance` 仍是每进程 `randomBytes(16).hex`） |
+> | 6 个 `X-DeepAI-Code-*` 头 / 端点集合 / 心跳 `deepAIBeacon` / 机器指纹 | — | **逐字符相同**（`machineId.ts` 区域只改车道字面量与目录 `harness` 透传） |
+> | Proof 输入（签到 `{n,a,m,i,v}` / 调用标签 `{n,b}`）与常驻 JSONL helper | `af2940d4…` | **逐字符相同**；helper sha256 `8f3a2491…`，实测 `--attest` 仍回一行 62 位 hex |
+> | 顶层 `@earendil-works/pi-ai` 请求体构造器 | 65,294 B / `f0dd1d00…` | **逐字节相同**（sha256 `f0dd1d00…`） |
+> | `pi-coding-agent` 的 `openai-completions` chunk | 36,843 B / `3aae8673…` | **逐字节相同**（sha256 `3aae8673…`） |
+> | `dsh-llm-pi-ai` 内联副本 | 64,433 B / `df81627c…` | **64,544 B / `345425e2…`**（见下） |
+>
+> `dsh-llm-pi-ai` 内联副本的变化是上游 pi-ai 库升级 + 拆文件：reasoning 辅助函数移到新文件 `api/openai-completions-reasoning.js` 与 `utils/openrouter-finish-reason.js`；新增 `reasoning_opaque`（Copilot）、OpenRouter `native_finish_reason`、`promptCacheKeyMode`、`supportsDeveloperRole` 只对 OpenAI 官方、`requiresNonNullAssistantContent` / `requiresToolsWithToolHistory` 两个 compat 开关。DeepAI 的 provider 配置是 `api: "openai-completions"` + `supportsDeveloperRole: false`，请求体字段集合未变。
+>
+> 客户端侧新增（都在协议面外，网关不用跟）：目录解码多认一个**可选** `harness: "deepseek"`（仅当无 `api` 时保留），DeepSeek 托管 harness 因此可动态吃目录里带 `harness` 的模型（不再只有固定两个）；`DeepSeekHarness` 压缩策略 `thresholdRatio` / `headroomTokens` 改按模型上下文窗口计算、`launchKey` / `compactThread` 随会话下发；其余 31 个变更区域都是 UI / 编排 / auth / project，不碰上游协议。`DeepAIWebSearch.ts` 在 0.3.59 与 0.3.60 里都在，两版之间无差异。
+>
+> 线上实测（2026-12-16）：Altare v0.3.9 `/healthz` 正常（`ready=12 degraded=0 blocked=0 models=33 canary_ok=true`），
+> `lane=9 / lane_compiled=9 / lane_upstream=10 / lane_drift=1` —— 上游已回报车道 10，网关仍发 9 且
+> `/v1/responses`、`/v1/chat/completions` 持续 200（0.3.60 发布后约 22 h 的过渡窗口仍未收紧）。
+> 按既有口径「带车道 10 的客户端发布 + 白盒复核后再跟」：已随 **v0.3.10** 发（`LaneVersion` 10、`AppVersion` 0.3.60）。
+> 未复核项：本轮没有真号 `Api-Key`，上游模型目录未重新逐字段比对（同日 `models-diff.py` 对线上导出 33 条零漂移）。
+>
 > **2026-12-10 复核：客户端更新到 0.3.59（官方 `latest.yml` `releaseDate` 2026-12-10T04:56:18.833Z，x64 834,212,144 B / arm64 804,877,624 B，下载包 sha512 与 `latest.yml` 逐字节一致），车道仍是 9、协议面零变更，模型目录仍 32 条（逐字段与 12-09 零差异）。**
 > 白盒复核（本机 0.3.58 → 安装包 `app-64.7z` 解出 0.3.59）：`app.asar` 36,141,118 → **36,220,909 B**（均 2,386 条目，`package.json` 0.3.59 / `t3codeCommitHash: 7ed769e697eb`）、
 > `server.asar` 271,724,832 → **267,815,077 B**（26,699 → 25,790 条目）、`binCli` `binCli-DOPKxloe.mjs` 12,853,033 → **`binCli-BcJSXLZT.mjs` 13,206,603 B**。

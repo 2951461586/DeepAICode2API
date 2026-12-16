@@ -79,9 +79,10 @@ sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，
   但**不要用 `curl_ok` 当最终判据**——它用同一把 `/root/.sk`，撞上 `check_in_refused`（账号级节流）
   会把好出口全判死，真正的判据是网关 `admin checkin`。
 
-> `X-DeepAI-Code-Theos: 9` 是当前客户端（0.3.58 / 0.3.59）的车道（0.3.52–0.3.57 是 8，0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
+> `X-DeepAI-Code-Theos: 10` 是当前客户端（0.3.60）的车道（0.3.58–0.3.59 是 9，0.3.52–0.3.57 是 8，0.3.41–0.3.50 是 7）。车道门槛由上游随时调整：
 > 2026-11-18 是「只有 7」，2026-11-19 放宽成 ≤7 通过，2026-11-25 变为 7 / 8 窗口，2026-11-28 实测 7 已返回 426（仅 8 通过），
-> 2026-12-04 复测放宽成 ≤8，2026-12-06 上午开放 8 / 9 过渡窗口、**15:45（0.3.58 发布后）收紧为仅 9 通过（7 / 8 / 10 均 426）**（见 `docs/recon.md` §3）。
+> 2026-12-04 复测放宽成 ≤8，2026-12-06 上午开放 8 / 9 过渡窗口、**15:45（0.3.58 发布后）收紧为仅 9 通过（7 / 8 / 10 均 426）**，
+> 2026-12-16 实测 9 / 10 放行、11 返 426（网关 v0.3.10 起发 10）。详见 `docs/recon.md` §3。
 > 判断协议是否跟进要看 `/theos` 回的 `lane_version`（控制台概览的「上游车道」）。
 > `X-DeepAI-Code-Machine` 是计量模型的必需头，但只在**当日免费额度还没发下来**时硬性要求：
 > 缺头回 `403 machine_required`（body 带 `check_in`）；额度已发（`refresh_at` 有值）后缺头仍 200（2026-12-04 实测）。
@@ -155,7 +156,7 @@ altr logs deepaicode2api --since 10m       # 应用日志 + [mihomo] 启动日�
 
 - 网关校验：`curl https://<app>.go.altare.global/healthz` 期望
   `accounts=12 ready=12 degraded=0 models=33 encrypted=true canary_ok=true`。
-  `lane_upstream` 随上游变（2026-12-15 观测到 10，网关仍发 9 且请求正常）。
+  `lane_upstream` 随上游变（2026-12-16 起网关发 10，与 `lane_compiled` 一致；过渡窗口内上游同时放行 9 / 10）。
 - 账号被误标 error 时：`POST /admin/api/accounts {"action":"clear-errors"}` + `POST /admin/api/checkin {}`。
 - 镜像里 mihomo 的版本由 `MIHOMO_VERSION` 决定，只钉版本不校验 sha256。
 

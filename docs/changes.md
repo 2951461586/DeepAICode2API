@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.10 | 132 | 客户端 **0.3.60** 同步：白盒复核（0.3.59 → 0.3.60 双包 diff）唯一协议变更是车道 **9 → 10**（`Theos:"10"`）+ `AppVersion`；`LaneVersion` 10 / `AppVersion` 0.3.60 已跟，上游实测 9 / 10 放行、11 返 426；模型目录 33 条四列零漂移（`models-diff.py` 改读 `catalog_context_window`） |
 | v0.3.9 | 131 | issue #16 排查与收口：线上 `/v1/messages` + `deepseek-v4.1-flash` 单会话 31 分钟涨到 104 → 1313 条消息 / 1.66 MB 才被上游 400（context window），期间 502 unexpected EOF / 408 time limit 被客户端原样重试 —— 根因是上游 ~196 KB 静默砍头（issue #7）叠加 `/v1/models` 仍声明 320k + `body_cap_mode=warn` 透传。改用统一可用上限 40000 下发（`context_window` 即可用值，上游标称另放 `catalog_context_window`）、`body_cap_mode` 默认 `reject`（400 文案带压缩提示） |
 | 未发版（v0.3.7 之后） | 130 | 例行扫描：客户端仍 0.3.59（零漂移）；模型目录 32 → **33**（新增 `qwen-4-35b-a3b` / `deepseek-v4.1-flash-1214` / `gpt-6.3-astra`，下线 `qwen-3.8-flash` / `gpt-6.2-astra`）并刷新 docs/models.md；线上 v0.3.7 健康，观测到 `lane_upstream=10`（只观测不抬车道）；geonode 公开代理列表 500 条实测 0 条可达，不接入出口池 |
 | v0.3.2–v0.3.7 | 129 | Altare 迁移验证：Go 机器上跑同一份二进制 + 同一份 mihomo 配置 + 线上加密状态，17 次请求全 200、出口 IP 与 liziai 逐条相同 → 上游只认出口信誉；据此把 mihomo 打进镜像（`/data/mihomo/config.yaml` 存在才启动）供 Altare Docker App 用；同日切为生产（liziai 清数据），发布收成 `scripts/deploy-altare.sh` |
@@ -84,6 +85,7 @@
 
 #### 条目 115–144 → [`docs/changes/entries-115-144.md`](changes/entries-115-144.md)
 
+- 132 2026-12-16 客户端 0.3.60 同步：车道 9 → 10（白盒复核双包 diff，`LaneVersion` 10 / `AppVersion` 0.3.60，目录 33 条零漂移）（v0.3.10）
 - 130 2026-12-15 例行扫描（客户端 0.3.59 零漂移 / 目录 32→33 / lane_upstream 10 观测 / geonode 代理列表实测 0/500 不可用）
 - 123 2026-12-08 出口池定时自愈（`scripts/pool-heal.py` + 30 分钟 timer，判死走网关路径）+ 0.3.58 本机升级与 recon 补块（无协议变更）
 - 126 2026-12-10 线上出口池更新 + `find_dead()` 认 VPN 文案（脚本侧，v0.2.9 之后）

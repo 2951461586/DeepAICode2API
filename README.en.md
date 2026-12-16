@@ -25,7 +25,7 @@ dependencies.
 | Capability | Details |
 | --- | --- |
 | Dual protocol | OpenAI `/v1/chat/completions`, `/v1/responses`; Anthropic `/v1/messages` |
-| Protocol alignment | Lane 9 + `X-DeepAI-Code-Instance` + `/theos` check-in; distinguishes `social_login_required` / `machine_required` / `lane_version_unsupported` |
+| Protocol alignment | Lane 10 + `X-DeepAI-Code-Instance` + `/theos` check-in; distinguishes `social_login_required` / `machine_required` / `lane_version_unsupported` |
 | Account-pool governance | Group round-robin, failover, capacity backoff, per-account quota scheduling, automatic skip of policy-blocked accounts |
 | Account onboarding | Browser sign-in (Google / Apple / email+password), desktop credential import, manual API key; pool entry assigns a machine fingerprint and a proxy automatically |
 | Console | Single embedded page: accounts / keys / logs / stats / settings |
@@ -217,7 +217,7 @@ the record.
 MIT. This project only replicates the call path of an already-signed-in local client; please observe
 DeepAI's terms of service.
 
-> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 / 0.3.58 / 0.3.59, and extended in 0.3.52 to cover the `--attest` helper)**: in
+> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 / 0.3.58 / 0.3.59 / 0.3.60, and extended in 0.3.52 to cover the `--attest` helper)**: in
 > `server.asar`'s `src/deepai/api.ts`, next to the lane header and check-in, a comment cites DeepAI
 > ToS §4 and states explicitly that these headers and the check-in exist for "DeepAI Code app
 > self-identification" and **must not be copied into other clients**. This project only reuses the

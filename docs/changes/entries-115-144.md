@@ -664,3 +664,32 @@ Docker App 容器仍是 uid 10001，tailscaled 起不来，所以出口只能走
 但那是同一死循环会话堆积出来的（输出仅几十 token）；按 issue #7 的 196 KB 悬崖与
 `/v1/responses` 既有字节闸门统一取 40k 最安全，需要更大窗口可用环境变量按模型放开。
 EOF / time limit 是上游侧长流式稳定性问题，本次只能靠 gate 阻断死循环、减少无谓重试。
+
+## 132. 2026-12-16 客户端 0.3.60 同步：车道 9 → 10（v0.3.10）
+
+**背景**：`latest.yml` 已从 0.3.59 走到 **0.3.60**（`releaseDate` 2026-12-15T03:36:36.861Z，x64 843,110,552 B / arm64 813,817,608 B，
+sha512 `Z+7NQAFb…` / `FR2mh+hU…`，只列两个 `.exe`）。线上 `/healthz` 自 12-15 起 `lane_upstream=10` / `lane=9` / `lane_drift=1`，
+按条目 130 的口径「等带车道 10 的客户端发布 + 白盒复核再跟」，本轮把 0.3.59 与 0.3.60 两个安装包都下载解出做逐项 diff
+（x64 安装包 sha512 与 `latest.yml` 逐字节一致；0.3.59 解出的 asar / binCli / helper 与 12-10 记录逐项吻合）。
+
+| 复核项 | 0.3.59 | 0.3.60 |
+| --- | --- | --- |
+| `app.asar` | 36,220,909 B / 2,386 文件 | 36,256,604 B / 2,386 文件（`package.json` 0.3.60 / `t3codeCommitHash: 025c4d21e446`；`main.cjs` +6,125 B、`snapShot-*` 改名） |
+| `server.asar` | 267,815,077 B / 25,790 文件 | 294,124,224 B / 28,147 文件（+2,357） |
+| `binCli` | `binCli-BcJSXLZT.mjs` 13,206,603 B | `binCli-8M1oDADW.mjs` 13,218,251 B（1,506 个 `//#region` 同名对应，35 个区域变更，`src/deepai/*` 只 4 个） |
+| `DEEPAI_LANE_HEADERS` | `Theos:"9"` | **`Theos:"10"`**（`Instance` 仍是每进程 `randomBytes(16).hex`） |
+| 6 个 `X-DeepAI-Code-*` 头 / 端点 / 心跳 / 机器指纹 | — | **逐字符相同**（`machineId.ts` 区域只改车道字面量 + 目录 `harness` 透传） |
+| Proof 输入（`{n,a,m,i,v}` / `{n,b}`）与常驻 JSONL helper | helper `af2940d4…` | **逐字符相同**；helper sha256 `8f3a2491…`，实测 `--attest` 仍回一行 62 位 hex |
+| 顶层 `@earendil-works/pi-ai` `openai-completions.js` | 65,294 B / `f0dd1d00…` | **逐字节相同** |
+| `pi-coding-agent` 的 `openai-completions` chunk | 36,843 B / `3aae8673…` | **逐字节相同** |
+| `dsh-llm-pi-ai` 内联副本 | 64,433 B / `df81627c…` | **64,544 B / `345425e2…`**：上游 pi-ai 升级 + 拆出 `openai-completions-reasoning.js` / `openrouter-finish-reason.js`；新增 `reasoning_opaque`、OpenRouter `native_finish_reason`、`promptCacheKeyMode`、`supportsDeveloperRole` 只对 OpenAI 官方、两个 compat 开关；DeepAI provider 是 `openai-completions` + `supportsDeveloperRole:false`，请求体字段集合未变 |
+
+**客户端侧新增（协议面外，网关不用跟）**：模型目录多认一个可选 `harness:"deepseek"`（仅当无 `api` 时保留），
+DeepSeek 托管 harness 因此可动态吃目录里带 `harness` 的模型（不再只有固定的 `deepseek-v4.1-flash` / `-fast`）；
+压缩策略 `thresholdRatio` / `headroomTokens` 改按模型上下文窗口算；`launchKey` / `compactThread` 随会话下发。
+其余 31 个变更区域都是 UI / 编排 / auth / project。`DeepAIWebSearch.ts` 在 0.3.59 与 0.3.60 里都存在且两版无差异（与条目 125「整段移除」的记录对不上，本轮按解包事实记）。
+
+**结论与落地（v0.3.10，2026-12-16）**：`internal/model/types.go` 的 `LaneVersion` 9 → 10、`AppVersion` 0.3.59 → 0.3.60；
+`scripts/models-diff.py` 改按 `catalog_context_window` 比对（v0.3.9 起 `context_window` 是网关裁剪后的 40000）；
+上游实测 9 / 10 放行、11 返 426；线上导出 33 条四列零漂移（无模型增减），`docs/models.md` 刷新导出日期。
+测试跟口径（`client_test.go` 车道断言 10、`lane_test.go` 下一档改 11、`protocol_fixes_test.go` 漂移改 11）。
