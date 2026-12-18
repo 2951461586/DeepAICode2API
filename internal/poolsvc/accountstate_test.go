@@ -287,3 +287,19 @@ func TestMarkAccountResultResetsFailures(t *testing.T) {
 		t.Fatalf("成功后应清零: %#v", got)
 	}
 }
+
+// TestMarkAccountSuccessKeepsQuotaUntil 固化 PR #17：免费模型在额度耗尽的号上
+// 成功，不能抹掉付费模型的 QuotaUntil 避让标记（否则下个付费请求再撞 403）。
+func TestMarkAccountSuccessKeepsQuotaUntil(t *testing.T) {
+	st := newTestStore(t)
+	p := newService(t, st, nil)
+	until := time.Now().Add(time.Hour).Unix()
+	st.UpsertAccount(&model.Account{ID: "a1", APIKey: "k1", Enabled: true, Status: "ok", QuotaUntil: until})
+
+	p.MarkResult("a1", true, "")
+
+	accs := st.Accounts()
+	if len(accs) != 1 || accs[0].QuotaUntil != until {
+		t.Fatalf("成功不应清除 QuotaUntil：期望 %d，实际 %+v", until, accs)
+	}
+}

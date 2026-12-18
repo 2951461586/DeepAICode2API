@@ -53,8 +53,9 @@ func (p *Service) markResult(id string, ok bool, note string, transient bool) {
 			a.Status = "ok"
 			a.LastErr = ""
 			a.LastErrAt = 0
-			// 推理成功说明额度已恢复（或这条 403 是历史噪声）。
-			a.QuotaUntil = 0
+			// 不清 QuotaUntil（PR #17）：免费模型不受 theos_exhausted 影响，仍会落到
+			// 额度用完的号上并成功；在这里清掉会让下一个付费请求再撞一次 403。
+			// 标记到 refresh_at 自动过期，也可由 ClearQuotaExhausted 提前清除。
 			// 注意：不在这里清 ProbeAfter —— 推理成功不等于 /theos 会成功。
 			// 签到限流的账号正是「能推理、不能签到」，清掉冷却会让后台守护
 			// 每分钟又去磕一次 403。探测成功后由 SetAllowance 清零。

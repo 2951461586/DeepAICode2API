@@ -110,6 +110,11 @@ type Candidate struct {
 //     同样按上述规则排序；requireQuota=true 时没有兜底档（付费硬约束）。
 //
 // 在途槽位（Busy）由调用方通过 skip 传入：规划与占用分离，才能单测与回放。
+//
+// 额度门槛（PR #17）：theos_exhausted（QuotaUntil）只影响计量模型。首轮仍先用
+// 「未耗尽 + 有余额」的账号；免费模型（requireQuota=false）的兜底档忽略
+// QuotaUntil —— 否则全部账号被 theos_exhausted 标记后，免费模型会在本地被
+// 502「全部账号均不可用」白拦，根本不打上游。付费模型没有兜底档，约束不变。
 func PlanOrder(accounts []*model.Account, group, prefer string, skip func(*model.Account) bool, requireQuota bool, cursor int) []Candidate {
 	n := len(accounts)
 	if n == 0 {
@@ -120,25 +125,25 @@ func PlanOrder(accounts []*model.Account, group, prefer string, skip func(*model
 		cursor = 0
 	}
 	var zero Scheduler // Eligible 不使用接收者状态
-	ok := func(a *model.Account) bool {
-		return a != nil && zero.Eligible(a, group) && (skip == nil || !skip(a))
+	ok := func(a *model.Account, strictQuota bool) bool {
+		return a != nil && zero.EligibleForQuota(a, group, strictQuota) && (skip == nil || !skip(a))
 	}
 	seen := make(map[*model.Account]bool, n)
 	out := make([]Candidate, 0, n)
 	if prefer != "" {
 		for _, a := range accounts {
-			if ok(a) && a.ID == prefer && (!requireQuota || HasQuota(a)) {
+			if ok(a, requireQuota) && a.ID == prefer && (!requireQuota || HasQuota(a)) {
 				out = append(out, Candidate{Account: a, Reason: PlanReasonPreferred})
 				seen[a] = true
 				break
 			}
 		}
 	}
-	addPass := func(needQuota bool, reason PlanReason) {
+	addPass := func(needQuota bool, reason PlanReason, strictQuota bool) {
 		start := len(out)
 		for i := 0; i < n; i++ {
 			a := accounts[(cursor+i)%n]
-			if seen[a] || !ok(a) {
+			if seen[a] || !ok(a, strictQuota) {
 				continue
 			}
 			if needQuota && !HasQuota(a) {
@@ -150,9 +155,10 @@ func PlanOrder(accounts []*model.Account, group, prefer string, skip func(*model
 		sub := out[start:]
 		sort.SliceStable(sub, func(i, j int) bool { return sub[i].Account.Failures < sub[j].Account.Failures })
 	}
-	addPass(true, PlanReasonQuota)
+	addPass(true, PlanReasonQuota, true)
 	if !requireQuota {
-		addPass(false, PlanReasonFallback)
+		// 免费模型兜底：忽略 QuotaUntil（theos_exhausted 不拦免费模型）。
+		addPass(false, PlanReasonFallback, false)
 	}
 	return out
 }
@@ -161,8 +167,17 @@ func PlanOrder(accounts []*model.Account, group, prefer string, skip func(*model
 //
 // 这是选号策略的“单账号版本”：调度本身、会话粘性（先试绑定的那个号）、
 // 以及「池里还有没有号」的判断必须用同一套判定，否则会出现“说有号、选不到”
-// 或“绑到一个已被拦截的号”这类不一致。
+// 或“绑到一个已被拦截的号”这类不一致。默认按付费模型的严格口径（QuotaUntil 生效）。
 func (s *Scheduler) Eligible(a *model.Account, group string) bool {
+	return s.EligibleForQuota(a, group, true)
+}
+
+// EligibleForQuota 是 Eligible 的额度感知版本（PR #17）。
+//
+// requireQuota=true（付费模型）时，当日额度用完（QuotaUntil）的账号到点前不参与调度，
+// 避免每个请求都白撞一次 403；requireQuota=false（免费模型）时忽略 QuotaUntil ——
+// 上游的 theos_exhausted 只影响计量模型，按账号级排除会白拦住还能用的号。
+func (s *Scheduler) EligibleForQuota(a *model.Account, group string, requireQuota bool) bool {
 	if a == nil || !a.Enabled {
 		return false
 	}
@@ -171,9 +186,9 @@ func (s *Scheduler) Eligible(a *model.Account, group string) bool {
 	if a.Status == model.StatusBlocked {
 		return false
 	}
-	// 当日额度用完（theos_exhausted）：到点前不参与调度，避免每个请求
-	// 都白撞一次 403。过了 QuotaUntil 自动恢复，无需人工处理。
-	if a.QuotaUntil > 0 && time.Now().Unix() < a.QuotaUntil {
+	// 当日额度用完（theos_exhausted）：付费模型到点前不参与调度，避免每个请求
+	// 都白撞一次 403；过了 QuotaUntil 自动恢复，无需人工处理。
+	if requireQuota && a.QuotaUntil > 0 && time.Now().Unix() < a.QuotaUntil {
 		return false
 	}
 	group = strings.TrimSpace(group)
@@ -193,15 +208,9 @@ func (s *Scheduler) HasEligible(accounts []*model.Account, group string) bool {
 // 「额度未知或 > 0」的账号，与 PickFilteredFor 的硬约束保持同一口径。
 func (s *Scheduler) HasEligibleFor(accounts []*model.Account, group string, requireQuota bool) bool {
 	group = strings.TrimSpace(group)
-	now := time.Now().Unix()
 	for _, a := range accounts {
-		if a == nil || !a.Enabled || a.Status == model.StatusBlocked {
-			continue
-		}
-		if a.QuotaUntil > 0 && now < a.QuotaUntil {
-			continue
-		}
-		if group != "" && !strings.EqualFold(a.GroupName(), group) {
+		// 与选号计划同口径：免费模型忽略 QuotaUntil（theos_exhausted 不拦免费模型）。
+		if !s.EligibleForQuota(a, group, requireQuota) {
 			continue
 		}
 		if requireQuota && !HasQuota(a) {
@@ -274,6 +283,8 @@ func PlanRoute(accounts []*model.Account, in RoutePlan) []RouteCandidate {
 				if a == nil || a.ID != id || seen[a] {
 					continue
 				}
+				// 粘性/同号重试沿用严格口径（与 PreferredAccount 一致）：被标记
+				// theos_exhausted 的号不做首选，但免费模型仍可能在旋转兜底档命中它。
 				if !zero.Eligible(a, in.Group) {
 					continue
 				}

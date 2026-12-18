@@ -341,3 +341,43 @@ func TestPlanRouteOrderAndFallback(t *testing.T) {
 		t.Fatalf("同号重试应忽略冷却: %+v", plan)
 	}
 }
+
+// TestQuotaExhaustedStillPickableForFreeModels 固化 PR #17：theos_exhausted
+// （QuotaUntil）只影响计量模型；免费模型仍可选到该账号，付费模型必须避开，
+// 且 HasEligibleFor 与选号同口径。
+func TestQuotaExhaustedStillPickableForFreeModels(t *testing.T) {
+	s := New()
+	a := acct("q", "")
+	a.QuotaUntil = time.Now().Add(time.Hour).Unix()
+	accounts := []*model.Account{a}
+
+	// 免费模型（requireQuota=false）：首轮跳过耗尽号，兜底档仍能选中它。
+	if got := s.PickFilteredFor(accounts, "", nil, false); got == nil || got.ID != "q" {
+		t.Fatalf("免费模型应能兜底选到 theos_exhausted 账号，实际 %v", got)
+	}
+	// 付费模型（requireQuota=true）：不得选中。
+	if got := s.PickFilteredFor(accounts, "", nil, true); got != nil {
+		t.Fatalf("付费模型不应选中 theos_exhausted 账号，实际 %v", got.ID)
+	}
+	if !s.HasEligibleFor(accounts, "", false) {
+		t.Fatal("免费模型应认为 theos_exhausted 账号可用（兜底档）")
+	}
+	if s.HasEligibleFor(accounts, "", true) {
+		t.Fatal("付费模型不应认为 theos_exhausted 账号可用")
+	}
+
+	// 计划函数同口径：免费 PlanOrder/PlanRoute 有 fallback 档；付费没有候选。
+	freePlan := PlanOrder(accounts, "", "", nil, false, 0)
+	if len(freePlan) != 1 || freePlan[0].Account.ID != "q" || freePlan[0].Reason != PlanReasonFallback {
+		t.Fatalf("免费 PlanOrder 应以 fallback 档包含耗尽号: %+v", freePlan)
+	}
+	if paidPlan := PlanOrder(accounts, "", "", nil, true, 0); len(paidPlan) != 0 {
+		t.Fatalf("付费 PlanOrder 不应有候选: %+v", paidPlan)
+	}
+	if freeRoute := PlanRoute(accounts, RoutePlan{}); len(freeRoute) != 1 {
+		t.Fatalf("免费 PlanRoute 应有候选: %+v", freeRoute)
+	}
+	if paidRoute := PlanRoute(accounts, RoutePlan{RequireQuota: true}); len(paidRoute) != 0 {
+		t.Fatalf("付费 PlanRoute 不应有候选: %+v", paidRoute)
+	}
+}

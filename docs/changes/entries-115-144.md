@@ -869,3 +869,39 @@ default_model=nemotron-3.5-lightning-free / lane 10 / drift 0`；三套路由 cu
   `reconcile.total PASS（Δoutcomes=43 = Δstats=43 = Δlogs=43）`、`reconcile.failed PASS（0=0=0）`、
   `metrics.classes==dur_count PASS（70=70）`；WARN 仍是存量 model_not_found 27 / body_cap 重复 25。
 - 上游目录同轮 34 → 35（`subq-savant-1.4` 重新上架），`docs/models.md` 已刷新（4 免费 / 31 付费）。
+
+## 136. 2026-12-18 PR #17 移植：theos_exhausted 不再拦免费模型（v0.3.14）
+
+**来源**：PR #17 `fix(pool): 免费模型不再被 theos_exhausted 账号拦截`（作者 dimorbit）。
+原 PR 基于 v0.3.9，与 v0.3.12/v0.3.13 的规划器重构（`PlanOrder`/`PlanRoute`/`poolsvc.Route`）
+冲突（`internal/pool/pool.go`），本轮按新结构移植并保留其两个修正点。
+
+**问题**：上游 `theos_exhausted`（403，网关记成 `QuotaUntil`）只影响计量模型；免费模型
+（`theosPerRequest=0`）不受影响。但旧 `Eligible` 无条件排除 `QuotaUntil` 未到期的账号，
+一旦全部账号被标记，免费模型会在本地直接 502「全部账号均不可用」而不打上游。
+
+**改动**
+- `pool.Scheduler.EligibleForQuota(a, group, requireQuota)`：付费（`requireQuota=true`）保留
+  `QuotaUntil` 避让；免费（`false`）忽略 `QuotaUntil`。`Eligible` 保持严格口径
+  （粘性/PreferredAccount 等）。
+- `pool.PlanOrder`：首轮仍严格（先用「未耗尽 + 有余额」账号）；免费模型的 fallback 档
+  改按 `EligibleForQuota(a, group, false)` 取候选，忽略 `QuotaUntil`；付费模型无 fallback 档。
+- `HasEligibleFor` 改用同一谓词（与选号同口径，「全忙」与「没号」不再打架）。
+- `poolsvc.markResult` 成功时**不再清 `QuotaUntil`**：免费模型在耗尽号上成功不应抹掉付费
+  模型的避让标记（否则下一个付费请求再撞 403）；标记随 `refresh_at` 过期 / `ClearQuotaExhausted` 清。
+- 粘性/同号重试沿用严格口径（耗尽号不做首选，但免费模型仍可在旋转兜底档命中）。
+
+**验证（用线上池两个负额度账号的真实数据）**
+- 线上号池：`pwvjkhiq1hwz`（`c142913a50f12af3`，balance `-0.04773`）与
+  `zupxzenogljb`（`f4c3e26c8cc7ab1b`，balance `-15.81422`），`refresh_at` 均在未来
+  （`HasQuota=false`），`status=ok`。
+- 新增服务端集成测试 `TestQuotaExhaustedAccountsUsingLivePoolData`：以这两个账号的真实
+  记录（ID/名称/负余额/refresh_at）+ `QuotaUntil` 未到期构造号池，接假上游：
+  - 付费模型（`paid-chat`）请求 → 非 200（本地 502「全部账号均不可用」），上游调用 **0 次**（避让生效）；
+  - 免费模型（`free-chat`）请求 → **200**，上游调用 1 次（兜底档命中，PR #17 修复生效）。
+- 规划器单测 `TestQuotaExhaustedStillPickableForFreeModels`（`PickFilteredFor` / `PlanOrder` /
+  `PlanRoute` / `HasEligibleFor` 四个入口同口径）与 `TestMarkAccountSuccessKeepsQuotaUntil`。
+- 线上观察：最近 1500 条请求日志（12:13–14:32 UTC）这两个负余额账号被选中 0 次 ——
+  付费模型按 `HasQuota` 避开它们（当前线上流量几乎全是转付费的模型），符合预期；两号
+  `status=ok`，未被标 error。
+- 回归：`go test ./...`、`go vet ./...`、`scripts/lint.sh --no-test`、`scripts/coverage-gate.sh` 全绿。
