@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"deepaicode2api/internal/deepai"
+	"deepaicode2api/internal/pool"
 )
 
 // TestPickAvoidingFallsBackWhenAllAvoided 固化「换出口优先、弃号其次」：
@@ -83,4 +84,33 @@ func TestPickAvoidingHonoursStickyUnlessAvoided(t *testing.T) {
 		t.Fatalf("粘性号被排除后仍选了它：%v", a)
 	}
 	svc.Release(a.ID)
+}
+
+// TestRouteExplainsReasonAndRespectsBusy 固化 Route 的返回理由与全忙语义。
+func TestRouteExplainsReasonAndRespectsBusy(t *testing.T) {
+	st := newTestStore(t)
+	seedAccounts(t, st, 2)
+	svc := newService(t, st, nil)
+
+	a, ok, candidates, reason := svc.Route(pool.RoutePlan{Sticky: "acc-0"})
+	if !ok || !candidates || a == nil || a.ID != "acc-0" || reason != pool.PlanReasonSticky {
+		t.Fatalf("粘性命中应返回 reason=sticky，实际 a=%v ok=%v candidates=%v reason=%v", a, ok, candidates, reason)
+	}
+	svc.Release(a.ID)
+
+	// 同号重试优先于粘性。
+	a, ok, _, reason = svc.Route(pool.RoutePlan{Sticky: "acc-0", RetrySame: "acc-1"})
+	if !ok || a == nil || a.ID != "acc-1" || reason != pool.PlanReasonRetrySame {
+		t.Fatalf("同号重试应优先，实际 a=%v reason=%v", a, reason)
+	}
+	svc.Release(a.ID)
+
+	// 占满两个号 → 计划仍有候选但全忙（ok=false candidates=true）。
+	for _, id := range []string{"acc-0", "acc-1"} {
+		svc.Acquire(id)
+		svc.Acquire(id)
+	}
+	if _, ok, candidates, _ := svc.Route(pool.RoutePlan{}); ok || !candidates {
+		t.Fatalf("全忙时应 ok=false candidates=true，实际 ok=%v candidates=%v", ok, candidates)
+	}
 }

@@ -14,6 +14,7 @@ import (
 	"deepaicode2api/internal/gateway"
 	"deepaicode2api/internal/httpx"
 	"deepaicode2api/internal/logx"
+	"deepaicode2api/internal/pool"
 	"deepaicode2api/internal/poolsvc"
 	"deepaicode2api/internal/proxy"
 	"deepaicode2api/internal/store"
@@ -80,20 +81,18 @@ func (s *Server) openModel(ctx context.Context, path string, body []byte, affini
 	)
 	// 会话粘性：同一会话优先回上次用过的号（前缀缓存 / 上游会话上下文都在那）。
 	// 首次尝试用粘性号；之后的重试默认换号，只有「瞬时故障」才同号再来一次。
-	prefer := s.Pool.StickyAccount(affinity)
+	sticky := s.Pool.StickyAccount(affinity)
 	// retrySame 非空表示下一轮优先重试这个号（见 sameAccountRetryable）。
 	retrySame := ""
 	sameRetried := make(map[string]bool, 1)
 	deadline := time.Now().Add(s.admissionWait)
 	for i := 0; i < maxTries; i++ {
-		avoid := s.avoidCoolingProxy
-		if retrySame != "" {
-			prefer = retrySame
-			// 同号重试时不再排除「出口冷却」：单次传输抖动后允许先在同号再试一次保前缀缓存。
-			avoid = nil
-		}
-		acct, ok, candidates := s.Pool.PickAvoidingFor(group, prefer, avoid, requireQuota)
-		prefer = ""
+		// 选号是**一份可解释的计划**（pool.PlanRoute）：同号重试 > 会话粘性 >
+		// 常规轮询（避开冷却出口）。执行层只按计划顺序占槽位，不再各自判断。
+		acct, ok, candidates, _ := s.Pool.Route(pool.RoutePlan{
+			Group: group, Sticky: sticky, RetrySame: retrySame,
+			AvoidCooling: s.avoidCoolingProxy, RequireQuota: requireQuota,
+		})
 		retrySame = ""
 		if !candidates {
 			// 池里没有可调度账号（全被拦 / 分组为空）：交给 noAccountError 说明原因。

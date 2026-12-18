@@ -299,3 +299,45 @@ func TestPlanOrderExplainsReasons(t *testing.T) {
 		t.Fatalf("付费计划应有 3 个有额度账号，实际 %d", len(plan))
 	}
 }
+
+// TestPlanRouteOrderAndFallback 固化「同号重试 > 粘性 > 常规轮询（避冷却）」的
+// 单一计划顺序，以及冷却全部命中时的兜底。
+func TestPlanRouteOrderAndFallback(t *testing.T) {
+	now := time.Now().Unix()
+	a, b, c := acct("a", ""), acct("b", ""), acct("c", "")
+	for _, x := range []*model.Account{a, b, c} {
+		x.Theos = &model.Allowance{Enabled: true, Balance: "5", CheckedAt: now}
+	}
+	accounts := []*model.Account{a, b, c}
+
+	plan := PlanRoute(accounts, RoutePlan{Sticky: "a", RetrySame: "b", Cursor: 0})
+	if len(plan) != 3 || plan[0].Reason != PlanReasonRetrySame || plan[0].Account.ID != "b" ||
+		plan[1].Reason != PlanReasonSticky || plan[1].Account.ID != "a" {
+		t.Fatalf("计划顺序错: %+v", plan)
+	}
+
+	// 冷却排除粘性号：无同号重试时日计划跳过粘性号。
+	cool := func(x *model.Account) bool { return x.ID == "a" }
+	plan = PlanRoute(accounts, RoutePlan{Sticky: "a", AvoidCooling: cool})
+	for _, cand := range plan {
+		if cand.Account.ID == "a" && cand.Reason == PlanReasonSticky {
+			t.Fatalf("冷却中的粘性号不应进 sticky 档: %+v", plan)
+		}
+	}
+	if len(plan) == 0 || plan[0].Account.ID == "a" {
+		t.Fatalf("应优先选未被冷却的账号: %+v", plan)
+	}
+
+	// 全部冷却：放开冷却兜底，仍给出候选（宁可走慢出口也不对外 429）。
+	allCool := func(*model.Account) bool { return true }
+	plan = PlanRoute(accounts, RoutePlan{Sticky: "a", AvoidCooling: allCool})
+	if len(plan) == 0 {
+		t.Fatal("全部冷却时应回退常规调度而不是空计划")
+	}
+
+	// 同号重试忽略出口冷却（单次抖动后先保前缀缓存）。
+	plan = PlanRoute(accounts, RoutePlan{RetrySame: "a", AvoidCooling: allCool})
+	if len(plan) == 0 || plan[0].Reason != PlanReasonRetrySame || plan[0].Account.ID != "a" {
+		t.Fatalf("同号重试应忽略冷却: %+v", plan)
+	}
+}

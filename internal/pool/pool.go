@@ -81,8 +81,12 @@ func (s *Scheduler) PickFilteredFor(accounts []*model.Account, group string, ski
 type PlanReason string
 
 const (
-	// PlanReasonPreferred：调用方指定的首选账号（会话粘性 / 同号重试）。
+	// PlanReasonPreferred：调用方指定的首选账号（PlanOrder 的通用首选）。
 	PlanReasonPreferred PlanReason = "preferred"
+	// PlanReasonRetrySame：同号重试（优先于粘性，允许使用冷却中的出口）。
+	PlanReasonRetrySame PlanReason = "retry_same"
+	// PlanReasonSticky：会话粘性绑定的账号。
+	PlanReasonSticky PlanReason = "sticky"
 	// PlanReasonQuota：常规档——余额未确认非正（付费模型只接受这一档）。
 	PlanReasonQuota PlanReason = "quota"
 	// PlanReasonFallback：兜底档——余额为 0/负，只有免费模型（requireQuota=false）才会排到。
@@ -206,6 +210,103 @@ func (s *Scheduler) HasEligibleFor(accounts []*model.Account, group string, requ
 		return true
 	}
 	return false
+}
+
+// Cursor 返回当前轮询游标（只读，供计划函数读取）。
+func (s *Scheduler) Cursor() int {
+	n := int(s.rotate.Load())
+	if n < 0 {
+		return 0
+	}
+	return n
+}
+
+// SetCursor 设置轮询游标：选号计划落地后由调用方推进到选中账号的下一位。
+func (s *Scheduler) SetCursor(v int) {
+	if v < 0 {
+		v = 0
+	}
+	s.rotate.Store(int64(v))
+}
+
+// RoutePlan 是一次路由计划的全部输入（纯数据 + 出口冷却谓词）。
+//
+// 这是「把 sticky、同号重试、出口冷却并成一个计划」的唯一入口：
+// 账号池快照由调用方给出（store 持锁读），本函数不碰锁、不碰游标、不碰槽位。
+type RoutePlan struct {
+	Group     string
+	Sticky    string // 会话粘性绑定的账号 ID
+	RetrySame string // 同号重试目标（优先于 Sticky，且忽略出口冷却）
+	// AvoidCooling 报告账号所在出口是否冷却中：先排除它们，若会清空候选
+	// 则放开冷却作为最后兜底（宁可走慢出口，也不对外 429）。
+	AvoidCooling func(*model.Account) bool
+	RequireQuota bool
+	Cursor       int
+}
+
+// RouteCandidate 是路由计划的一项：账号 + 理由（可解释、可回放）。
+type RouteCandidate struct {
+	Account *model.Account
+	Reason  PlanReason
+}
+
+// PlanRoute 是纯函数路由计划：返回按优先级排好的候选账号（带理由）。
+//
+// 顺序与历史行为一致：
+//  1. retry_same：同号重试（忽略出口冷却，单次抖动后先保前缀缓存）；
+//  2. sticky：会话粘性账号（被出口冷却排除时不在此档）；
+//  3. 常规轮询（PlanOrder：额度档 → 兜底档，失败数升序 + 游标轮询），
+//     先排除冷却出口；若这一档会把候选清空，再放开冷却重算一轮。
+func PlanRoute(accounts []*model.Account, in RoutePlan) []RouteCandidate {
+	build := func(ignoreCooling bool) []RouteCandidate {
+		var zero Scheduler
+		seen := make(map[*model.Account]bool, len(accounts))
+		out := make([]RouteCandidate, 0, len(accounts))
+		avoid := in.AvoidCooling
+		if ignoreCooling || in.RetrySame != "" {
+			avoid = nil
+		}
+		pickOne := func(id string, reason PlanReason, coolingExempt bool) {
+			if id == "" {
+				return
+			}
+			for _, a := range accounts {
+				if a == nil || a.ID != id || seen[a] {
+					continue
+				}
+				if !zero.Eligible(a, in.Group) {
+					continue
+				}
+				if in.RequireQuota && !HasQuota(a) {
+					continue
+				}
+				if !coolingExempt && avoid != nil && avoid(a) {
+					continue
+				}
+				out = append(out, RouteCandidate{Account: a, Reason: reason})
+				seen[a] = true
+				return
+			}
+		}
+		pickOne(in.RetrySame, PlanReasonRetrySame, true)
+		pickOne(in.Sticky, PlanReasonSticky, false)
+		skip := func(a *model.Account) bool {
+			if seen[a] {
+				return true
+			}
+			return avoid != nil && avoid(a)
+		}
+		for _, c := range PlanOrder(accounts, in.Group, "", skip, in.RequireQuota, in.Cursor) {
+			out = append(out, RouteCandidate{Account: c.Account, Reason: c.Reason})
+			seen[c.Account] = true
+		}
+		return out
+	}
+	out := build(false)
+	if len(out) == 0 && in.AvoidCooling != nil && in.RetrySame == "" {
+		out = build(true)
+	}
+	return out
 }
 
 // HasQuota 报告账号是否可能还有可用额度。

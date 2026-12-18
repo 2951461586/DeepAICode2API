@@ -28,7 +28,8 @@ const MaxInFlightPerAccount = 2
 // 实现要点：选号在 store 里一次读完（只拷贝被选中的那个），忙号通过纯谓词
 // 排除；Acquire 只处理「检查到占用」的窄竞态，失败就排除后重试。
 func (p *Service) Pick(group, prefer string) (*model.Account, bool, bool) {
-	return p.pickWith(group, prefer, nil, false)
+	a, ok, candidates, _ := p.Route(pool.RoutePlan{Group: group, Sticky: prefer})
+	return a, ok, candidates
 }
 
 // PickAvoiding 先在没有被 avoid 排除的候选里选号；若这样会挖空整个池
@@ -45,51 +46,39 @@ func (p *Service) PickAvoiding(group, prefer string, avoid func(*model.Account) 
 // PickAvoidingFor 是 PickAvoiding 的严格版：requireQuota 为 true 时
 // 余额已确认非正的账号既不参与常规调度，也不接受粘性命中。
 //
-// 付费模型（theosPerRequest > 0）必须走这条路：否则一个负余额账号仍会被
-// 选上（旧版本会“先选有额度的、都没有就全集兜底”），每个请求白撞一次
-// 上游 403 theos_exhausted。
+// 实现委托给 Route（唯一计划入口）：sticky / 出口冷却 / 额度 / 轮询都在
+// pool.PlanRoute 一处排序，这里只负责按顺序占用槽位。
 func (p *Service) PickAvoidingFor(group, prefer string, avoid func(*model.Account) bool, requireQuota bool) (*model.Account, bool, bool) {
-	if avoid != nil {
-		if a, ok, candidates := p.pickWith(group, prefer, avoid, requireQuota); ok || !candidates {
-			return a, ok, candidates
-		}
-	}
-	return p.pickWith(group, prefer, nil, requireQuota)
+	a, ok, candidates, _ := p.Route(pool.RoutePlan{
+		Group: group, Sticky: prefer, AvoidCooling: avoid, RequireQuota: requireQuota,
+	})
+	return a, ok, candidates
 }
 
-// pickWith 是 Pick 的实现体，avoid 非 nil 时额外排除一批账号。
-func (p *Service) pickWith(group, prefer string, avoid func(*model.Account) bool, requireQuota bool) (*model.Account, bool, bool) {
-	if prefer != "" {
-		if a := p.store.PreferredAccount(prefer, group); a != nil && (avoid == nil || !avoid(a)) &&
-			(!requireQuota || pool.HasQuota(a)) && p.Acquire(a.ID) {
-			return a, true, true
+// Route 是选号的唯一执行入口：先取路由计划（pool.PlanRoute），再按顺序占用
+// 在途槽位。返回 (账号, ok, candidates, 理由)：
+//   - ok=true：已占用槽位，调用方负责 Release / WrapBody；
+//   - ok=false, candidates=true：有候选但全部在途已满（调用方排队/换路）；
+//   - candidates=false：池里没有可调度账号（交给调用方报可行动错误）。
+//
+// 同号重试 / 会话粘性 / 出口冷却 / 额度 / 分组都在计划里，执行层不再各自判断。
+func (p *Service) Route(in pool.RoutePlan) (*model.Account, bool, bool, pool.PlanReason) {
+	cands := p.store.RouteCandidates(in)
+	for _, c := range cands {
+		id := c.Account.ID
+		if p.Busy(id) {
+			continue
 		}
+		if !p.Acquire(id) {
+			continue // 竞态：判定空闲后被别人抢满
+		}
+		// 只有常规轮询档推进游标；粘性 / 同号重试命中不移动轮询位置（与旧行为一致）。
+		if c.Reason == pool.PlanReasonQuota || c.Reason == pool.PlanReasonFallback {
+			p.store.AdvanceCursor(id)
+		}
+		return c.Account.Clone(), true, true, c.Reason
 	}
-	// excluded 用切片而不是 map：重试只在「检查与占用撞车」时发生，通常 0~1 次，
-	// 切片比 map 少一次分配，而选号是每个请求一次的热路径。
-	var excluded []string
-	skip := func(a *model.Account) bool {
-		for _, id := range excluded {
-			if id == a.ID {
-				return true
-			}
-		}
-		if avoid != nil && avoid(a) {
-			return true
-		}
-		return p.Busy(a.ID)
-	}
-	for {
-		a, candidates := p.store.PickAccountFor(group, skip, requireQuota)
-		if a == nil {
-			return nil, false, candidates
-		}
-		if p.Acquire(a.ID) {
-			return a, true, true
-		}
-		// 竞态：谓词判定空闲后、占用前被别人抢满。排除它再看下一个。
-		excluded = append(excluded, a.ID)
-	}
+	return nil, false, len(cands) > 0, ""
 }
 
 // Busy 报告账号的在途槽位是否已满（纯读，不占用）。

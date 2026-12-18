@@ -156,61 +156,37 @@ func addReasoningContent(obj map[string]any) {
 	}
 }
 
-// streamChat 以 OpenAI SSE 格式流式转发。
+// streamChat 以 OpenAI SSE 格式流式转发（生命周期交给 streamSession）。
 func (s *Server) streamChat(w http.ResponseWriter, body io.Reader, rl reqLog) {
-	sw := newSSEWriter(w)
-
-	var (
-		usage    gateway.Usage
-		outLen   int
-		doneSent bool
-	)
+	ss := newStreamSession(w, rl, streamOpenAI)
 
 	streamErr := forEachSSEFrame(body, func(f sseFrame) bool {
 		if f.Comment != "" {
 			// 上游心跳，原样透传以维持客户端连接。
-			_, _ = w.Write([]byte(f.Comment + "\n\n"))
-			sw.flush()
+			ss.comment(f.Comment)
 			return true
 		}
 		if f.Data == "" {
 			return true // event: 帧在 chat 场景下无意义
 		}
 		if f.Data == sseDone {
-			sw.done()
-			doneSent = true
+			ss.done()
 			return false
 		}
 		if f.Object == nil {
 			// 无法解析时按原文透传，避免破坏上游扩展事件。
-			_, _ = w.Write([]byte("data: " + f.Data + "\n\n"))
-			sw.flush()
+			ss.data([]byte(f.Data))
 			return true
 		}
 		transformChatChunk(f.Object, rl.model)
-		if u := gateway.ParseUsage(f.Object["usage"]); u.TotalTokens > 0 || u.Cost > 0 {
-			usage = u
-		}
-		outLen += chatTextLen(f.Object)
+		ss.addUsage(gateway.ParseUsage(f.Object["usage"]))
+		ss.addOut(chatTextLen(f.Object))
 		if raw := jsonEvent(f.Object); raw != nil {
-			sw.data(raw)
+			ss.data(raw)
 		}
 		return true
 	})
-
-	if streamErr != nil {
-		errPayload := jsonEvent(map[string]any{
-			"error": map[string]any{"message": streamErr.Error(), "type": "upstream_error"},
-		})
-		if errPayload != nil {
-			sw.data(errPayload)
-		}
-	}
-	if !doneSent {
-		// 上游自己发了 [DONE] 时不要再补一个：重复的终止帧会让部分客户端报警。
-		sw.done()
-	}
-	rl.done(outLen, usage, streamErr)
+	ss.finish(streamErr)
 }
 
 // acctLabel 返回用于日志的账号标识（不含密钥）。

@@ -155,28 +155,23 @@ func (s *Server) passthroughResponses(w http.ResponseWriter, r *http.Request, pa
 		return
 	}
 
-	sw := newSSEWriter(w)
-	var (
-		usage     gateway.Usage
-		outLen    int
-		finalResp map[string]any
-	)
+	ss := newStreamSession(w, rl, streamResponses)
+	var finalResp map[string]any
 	streamErr := forEachSSEFrame(resp.Body, func(f sseFrame) bool {
 		if f.Event != "" {
-			_, _ = w.Write([]byte("event: " + f.Event + "\n"))
+			ss.writeRaw([]byte("event: " + f.Event + "\n"))
 			return true
 		}
 		if f.Data == "" {
 			return true
 		}
 		if f.Data == sseDone {
-			sw.done()
+			ss.done()
 			return false
 		}
 		obj := f.Object
 		if obj == nil {
-			_, _ = w.Write([]byte("data: " + f.Data + "\n\n"))
-			sw.flush()
+			ss.data([]byte(f.Data))
 			return true
 		}
 		rewriteResponsesModel(obj, rl.model)
@@ -187,32 +182,21 @@ func (s *Server) passthroughResponses(w http.ResponseWriter, r *http.Request, pa
 			}
 		}
 		if respObj, ok := obj["response"].(map[string]any); ok {
-			if u := gateway.ParseUsage(respObj["usage"]); u.TotalTokens > 0 || u.Cost > 0 {
-				usage = u
-			}
+			ss.addUsage(gateway.ParseUsage(respObj["usage"]))
 		}
-		outLen += responsesEventTextLen(obj)
+		ss.addOut(responsesEventTextLen(obj))
 		// 必须写出改写后的对象：直接写原始 data 会把 model 改写丢掉。
 		if raw := jsonEvent(obj); raw != nil {
-			sw.data(raw)
+			ss.data(raw)
 			return true
 		}
-		_, _ = w.Write([]byte("data: " + f.Data + "\n\n"))
-		sw.flush()
+		ss.data([]byte(f.Data))
 		return true
 	})
-	if streamErr != nil {
-		payload := jsonEvent(map[string]any{
-			"type": "error", "message": streamErr.Error(),
-		})
-		if payload != nil {
-			sw.event("error", payload)
-		}
-	}
 	if streamErr == nil {
 		s.rememberResponse(turn, finalResp)
 	}
-	rl.done(outLen, usage, streamErr)
+	ss.finish(streamErr)
 }
 
 // blockingResponsesAsChat 用 Chat Completions 合成 Responses 响应。
@@ -260,40 +244,41 @@ func (s *Server) streamResponsesAsChat(w http.ResponseWriter, r *http.Request, c
 	}
 	defer resp.Body.Close()
 
-	sw := newSSEWriter(w)
-	gen := gateway.NewResponsesStreamWriter(rl.model, sw.sendJSON)
-	gen.Created()
-
-	var (
-		usage  gateway.Usage
-		outLen int
-	)
-	streamErr := forEachChatChunk(resp.Body, func(chunk map[string]any) bool {
-		if u := gateway.ParseUsage(chunk["usage"]); u.TotalTokens > 0 || u.Cost > 0 {
-			usage = u
+	ss := newStreamSession(w, rl, streamResponses)
+	gen := gateway.NewResponsesStreamWriter(rl.model, ss.sendJSON)
+	started := false
+	sendCreated := func() {
+		if started {
+			return
 		}
+		started = true
+		gen.Created()
+	}
+	streamErr := forEachChatChunk(resp.Body, func(chunk map[string]any) bool {
+		sendCreated()
+		ss.addUsage(gateway.ParseUsage(chunk["usage"]))
 		d, _ := chatChunkDelta(chunk)
 		if d.Reasoning != "" {
 			gen.Reasoning(d.Reasoning)
-			outLen += len([]rune(d.Reasoning))
+			ss.addOut(len([]rune(d.Reasoning)))
 		}
 		if d.Content != "" {
 			gen.TextDelta(d.Content)
-			outLen += len([]rune(d.Content))
+			ss.addOut(len([]rune(d.Content)))
 		}
 		for _, tc := range d.ToolCalls {
 			gen.ToolCall(tc.Index, tc.ID, tc.Name, tc.Args)
-			outLen += len([]rune(tc.Args)) + len([]rune(tc.Name))
+			ss.addOut(len([]rune(tc.Args)) + len([]rune(tc.Name)))
 		}
 		return true
 	})
-
 	if streamErr != nil {
-		gen.Fail(streamErr)
-	} else {
-		s.rememberResponse(turn, gen.Complete(usage))
+		ss.finish(streamErr)
+		return
 	}
-	rl.done(outLen, usage, streamErr)
+	sendCreated()
+	s.rememberResponse(turn, gen.Complete(ss.usage))
+	ss.finish(nil)
 }
 
 // --- 工具函数 ---

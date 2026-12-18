@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"deepaicode2api/internal/model"
+	"deepaicode2api/internal/pool"
 )
 
 // --- 账号 ---
@@ -172,6 +173,34 @@ func (s *Store) PickAccountFor(group string, skip func(*model.Account) bool, req
 		return nil, s.sched.HasEligibleFor(s.st.Accounts, group, requireQuota)
 	}
 	return acct.Clone(), true
+}
+
+// RouteCandidates 返回当前号池的路由计划（pool.PlanRoute，带理由），不占用槽位。
+//
+// 游标在这里读入计划；真正选中后由 AdvanceCursor 推进。调用方（poolsvc.Route）
+// 按顺序 Acquire，从而把「选哪条路」与「占槽位」分开，计划本身可单测/回放。
+func (s *Store) RouteCandidates(in pool.RoutePlan) []pool.RouteCandidate {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	in.Cursor = s.sched.Cursor()
+	return pool.PlanRoute(s.st.Accounts, in)
+}
+
+// AdvanceCursor 把轮询游标推进到刚选中账号的下一位（只对常规轮询档调用）。
+func (s *Store) AdvanceCursor(accountID string) {
+	s.mu.RLock()
+	n := len(s.st.Accounts)
+	idx := -1
+	for i, a := range s.st.Accounts {
+		if a != nil && a.ID == accountID {
+			idx = i
+			break
+		}
+	}
+	s.mu.RUnlock()
+	if idx >= 0 && n > 0 {
+		s.sched.SetCursor((idx + 1) % n)
+	}
 }
 
 // AnySchedulable 报告是否存在满足 ok 的可调度账号（启用、未被拦截），

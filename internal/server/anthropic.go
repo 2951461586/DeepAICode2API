@@ -102,47 +102,44 @@ func (s *Server) streamAnthropic(w http.ResponseWriter, r *http.Request, payload
 	}
 	defer resp.Body.Close()
 
-	sw := newSSEWriter(w)
-
+	ss := newStreamSession(w, rl, streamAnthropic)
 	msgID := "msg_" + deepai.RandomHex(12)
-	send := sw.sendJSON
-
-	send("message_start", map[string]any{
-		"type": "message_start",
-		"message": map[string]any{
-			"id": msgID, "type": "message", "role": "assistant", "model": rl.model,
-			"content": []any{}, "stop_reason": nil, "stop_sequence": nil,
-			"usage": map[string]any{"input_tokens": 0, "output_tokens": 0},
-		},
-	})
-
-	block := gateway.NewAnthropicBlockWriter(send)
-	var (
-		usage      gateway.Usage
-		outLen     int
-		stopReason = "end_turn"
-		streamErr  error
-	)
-
-	streamErr = forEachChatChunk(resp.Body, func(chunk map[string]any) bool {
-		if u := gateway.ParseUsage(chunk["usage"]); u.TotalTokens > 0 || u.Cost > 0 {
-			usage = u
+	block := gateway.NewAnthropicBlockWriter(ss.sendJSON)
+	started := false
+	sendStart := func() {
+		if started {
+			return
 		}
+		started = true
+		ss.sendJSON("message_start", map[string]any{
+			"type": "message_start",
+			"message": map[string]any{
+				"id": msgID, "type": "message", "role": "assistant", "model": rl.model,
+				"content": []any{}, "stop_reason": nil, "stop_sequence": nil,
+				"usage": map[string]any{"input_tokens": 0, "output_tokens": 0},
+			},
+		})
+	}
+	stopReason := "end_turn"
+
+	streamErr := forEachChatChunk(resp.Body, func(chunk map[string]any) bool {
+		sendStart()
+		ss.addUsage(gateway.ParseUsage(chunk["usage"]))
 		d, finish := chatChunkDelta(chunk)
 		if finish != "" {
 			stopReason = gateway.AnthropicStopReason(finish)
 		}
 		if d.Reasoning != "" {
 			block.Thinking(d.Reasoning)
-			outLen += len([]rune(d.Reasoning))
+			ss.addOut(len([]rune(d.Reasoning)))
 		}
 		if d.Content != "" {
 			block.Text(d.Content)
-			outLen += len([]rune(d.Content))
+			ss.addOut(len([]rune(d.Content)))
 		}
 		for _, tc := range d.ToolCalls {
 			block.ToolCall(tc.Index, tc.ID, tc.Name, tc.Args)
-			outLen += len([]rune(tc.Args)) + len([]rune(tc.Name))
+			ss.addOut(len([]rune(tc.Args)) + len([]rune(tc.Name)))
 		}
 		return true
 	})
@@ -150,33 +147,29 @@ func (s *Server) streamAnthropic(w http.ResponseWriter, r *http.Request, payload
 	if streamErr != nil {
 		// 出错时只关闭当前已打开的块，不 flush 工具缓冲：
 		// 参数 JSON 可能只到了一半，当作完整 tool_use 发出去会让客户端解析失败。
-		block.Close()
-		send("error", map[string]any{
-			"type":  "error",
-			"error": map[string]any{"type": "api_error", "message": streamErr.Error()},
-		})
-		// Anthropic 的事件模型里 error 是终止事件：后面不能再跟 message_delta /
-		// message_stop。旧实现在 error 之后照样补一条 message_delta
-		// （stop_reason=end_turn），把“出错的流”宣告成正常结束，客户端可能把
-		// 半截工具调用当成功。
-		rl.done(outLen, usage, streamErr)
+		// 若还没发过任何事件（未提交），finish 会回 HTTP 错误信封而不是流内 error。
+		if started {
+			block.Close()
+		}
+		ss.finish(streamErr)
 		return
 	}
+	// 上游 200 但空流：也要给出完整事件序列（message_start → … → message_stop）。
+	sendStart()
 	block.Finish()
-	outputTokens := usage.CompletionTokens
+	outputTokens := ss.usage.CompletionTokens
 	if outputTokens == 0 {
-		outputTokens = estTokens(outLen)
+		outputTokens = estTokens(ss.outLen)
 	}
-	usageDelta := gateway.AnthropicUsage(usage)
+	usageDelta := gateway.AnthropicUsage(ss.usage)
 	usageDelta["output_tokens"] = outputTokens
-	send("message_delta", map[string]any{
+	ss.sendJSON("message_delta", map[string]any{
 		"type":  "message_delta",
 		"delta": map[string]any{"stop_reason": stopReason, "stop_sequence": nil},
 		"usage": usageDelta,
 	})
-	send("message_stop", map[string]any{"type": "message_stop"})
-
-	rl.done(outLen, usage, nil)
+	ss.sendJSON("message_stop", map[string]any{"type": "message_stop"})
+	ss.finish(nil)
 }
 
 // handleAnthropicCountTokens 返回粗略的输入 token 估算。
