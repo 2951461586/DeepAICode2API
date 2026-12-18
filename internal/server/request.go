@@ -189,10 +189,31 @@ func chatTextLen(m map[string]any) int {
 		if msg, ok := cm["message"].(map[string]any); ok {
 			total += jsonx.LenOfString(msg["content"])
 			total += jsonx.LenOfString(msg["reasoning"])
+			total += chatToolCallsLen(msg["tool_calls"])
 		}
 		if d, ok := cm["delta"].(map[string]any); ok {
 			total += jsonx.LenOfString(d["content"])
 			total += jsonx.LenOfString(d["reasoning"])
+			total += chatToolCallsLen(d["tool_calls"])
+		}
+	}
+	return total
+}
+
+// chatToolCallsLen 统计 tool_calls 的名称与参数长度。
+//
+// 漏了它时「只出工具调用」的响应 output_len 记成 0（2026-12-18 线上 29% 的 200）。
+func chatToolCallsLen(v any) int {
+	tcs, _ := v.([]any)
+	total := 0
+	for _, tv := range tcs {
+		tc, ok := tv.(map[string]any)
+		if !ok {
+			continue
+		}
+		if fn, ok := tc["function"].(map[string]any); ok {
+			total += jsonx.LenOfString(fn["name"])
+			total += jsonx.LenOfString(fn["arguments"])
 		}
 	}
 	return total

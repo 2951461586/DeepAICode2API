@@ -417,10 +417,11 @@ func TestAnthropicTextLen(t *testing.T) {
 	msg := map[string]any{"content": []any{
 		map[string]any{"type": "text", "text": "中文"},
 		map[string]any{"type": "thinking", "thinking": "abc"},
-		map[string]any{"type": "tool_use", "input": map[string]any{}},
+		map[string]any{"type": "tool_use", "name": "ls", "input": map[string]any{"dir": "/"}},
 	}}
-	if got := AnthropicTextLen(msg); got != 5 {
-		t.Fatalf("AnthropicTextLen = %d，期望 5（按 rune 计）", got)
+	// 中文 2 + abc 3 + name ls 2 + input {"dir":"/"} 11 个字面字符
+	if got := AnthropicTextLen(msg); got != 2+3+2+len(`{"dir":"/"}`) {
+		t.Fatalf("AnthropicTextLen = %d，期望 %d（含 tool_use）", got, 2+3+2+len(`{"dir":"/"}`))
 	}
 }
 

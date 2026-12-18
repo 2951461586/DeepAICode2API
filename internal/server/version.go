@@ -28,9 +28,16 @@ import (
 // 变量而不是常量：测试要指向 httptest，离线环境也可以改成本地镜像。
 var updateFeedURL = "https://api.github.com/repos/2951461586/DeepAICode2API/releases/latest"
 
+// updateMirrorURL 是 API 限流（403/429）时的退路：github.com 的 releases/latest
+// 302 重定向（不消耗匿名 API 配额），从 Location 末段取 tag。
+var updateMirrorURL = "https://github.com/2951461586/DeepAICode2API/releases/latest"
+
 const (
 	// updateCacheTTL 是查询结果的有效期。
 	updateCacheTTL = 6 * time.Hour
+	// updateErrCacheTTL 是失败结果的缓存时长：不能把一次 403 锁死 6 小时
+	// （线上 2026-12-18 就因 GitHub 匿名限流一直显示「查询失败」）。
+	updateErrCacheTTL = 60 * time.Second
 	// updateTimeout 是单次上游查询预算。
 	updateTimeout = 8 * time.Second
 )
@@ -106,7 +113,12 @@ func (v *versionChecker) query(ctx context.Context, current string) versionInfo 
 		info := queryLatestVersion(context.WithoutCancel(ctx), current)
 		v.mu.Lock()
 		v.cache = &info
-		v.at = time.Now()
+		if info.Error != "" {
+			// 缓存失败结果但很快过期：只允许 60s 内不再重打 GitHub。
+			v.at = time.Now().Add(-(updateCacheTTL - updateErrCacheTTL))
+		} else {
+			v.at = time.Now()
+		}
 		v.inFlight = nil
 		v.mu.Unlock()
 		close(done)
@@ -164,7 +176,15 @@ func fetchLatestRelease(ctx context.Context) (*release, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, &updateError{status: resp.StatusCode}
+		status := resp.StatusCode
+		if status == http.StatusForbidden || status == http.StatusTooManyRequests {
+			// 匿名 api.github.com 按 IP 60 次/小时限流；线上共享出口经常吃 403。
+			// 退回 github.com 的 releases/latest 重定向，不消耗 API 配额。
+			if rel, err2 := fetchLatestReleaseRedirect(ctx); err2 == nil {
+				return rel, nil
+			}
+		}
+		return nil, &updateError{status: status}
 	}
 	var rel release
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
@@ -181,6 +201,36 @@ func fetchLatestRelease(ctx context.Context) (*release, error) {
 // 不复用号池客户端：后者带代理与浏览器指纹头，而这里要的是「控制台所在机器的
 // 直连」；即便配了代理池，也不该用它去打 GitHub。
 var updateHTTPClient = &http.Client{Timeout: updateTimeout}
+
+// fetchLatestReleaseRedirect 用 github.com 的 302 取最新 tag（API 限流退路）。
+func fetchLatestReleaseRedirect(ctx context.Context) (*release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateMirrorURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "deepaicode2api-update-check")
+	client := &http.Client{
+		Timeout:       updateTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 3 {
+		return nil, &updateError{status: resp.StatusCode}
+	}
+	loc := resp.Header.Get("Location")
+	tag := loc[strings.LastIndex(loc, "/")+1:]
+	if !strings.HasPrefix(tag, "v") {
+		return nil, &updateError{status: resp.StatusCode, note: "release 重定向缺少版本 tag"}
+	}
+	return &release{
+		Tag: tag,
+		URL: "https://github.com/2951461586/DeepAICode2API/releases/tag/" + tag,
+	}, nil
+}
 
 // updateError 描述一次查询失败（带状态码，便于日志与前端展示）。
 type updateError struct {

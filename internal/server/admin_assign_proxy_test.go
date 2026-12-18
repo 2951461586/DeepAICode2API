@@ -43,3 +43,27 @@ func TestAssignProxySpreadsAcrossCalls(t *testing.T) {
 		t.Fatalf("reassign 结果 assigned=%d in_use=%d，期望 1 / 2", out.Assigned, out.InUse)
 	}
 }
+
+// TestAssignProxyExplicitTarget 固化「把某个号指定换到某条出口」的能力：
+// 线上 8001 出口 5xx 明显偏高（4.0% vs 1.8%），需要把单个号挪到别的出口。
+func TestAssignProxyExplicitTarget(t *testing.T) {
+	t.Setenv("PROXY_POOL", "http://127.0.0.1:9001,http://127.0.0.1:9002")
+	s := newEmptyServer(t)
+	if !s.Store.UpsertAccount(&deepai.Account{ID: "a", Name: "a", APIKey: "k-a", Enabled: true, Status: "ok", Proxy: "http://127.0.0.1:9001"}) {
+		t.Fatal("写入账号失败")
+	}
+
+	rec := postAdmin(t, s, "/admin/api/accounts", `{"action":"assign-proxy","id":"a","reassign":true,"proxy":"http://127.0.0.1:9002"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("指定出口应成功: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := s.Store.Account("a").Proxy; got != "http://127.0.0.1:9002" {
+		t.Fatalf("应换到 9002，实际 %q", got)
+	}
+
+	// 不在代理池里的目标必须拒绝，不能写入未知出口。
+	rec = postAdmin(t, s, "/admin/api/accounts", `{"action":"assign-proxy","id":"a","reassign":true,"proxy":"http://127.0.0.1:9999"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("池外的 proxy 应回 400，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+}

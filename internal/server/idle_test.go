@@ -112,20 +112,22 @@ func TestIdleTimeoutFirstByteBudget(t *testing.T) {
 	}
 }
 
-// TestHoldResponseBodyBudgets 固化「流式与非流式用不同首字节预算」。
+// TestHoldResponseBodyBudgets 固化「首字节预算用 first_byte_sec、帧间空闲用 stream_idle_sec」。
 func TestHoldResponseBodyBudgets(t *testing.T) {
 	s := &Server{Pool: poolsvc.New(poolsvc.Config{})}
 	rt := store.Settings{}.RuntimeView() // Normalize 会补上默认预算
 
-	streamBody := s.holdResponseBody(newSlowBody(), "acct", true, rt)
+	streamBody := s.holdResponseBody(newSlowBody(), "acct", rt)
 	defer streamBody.Close()
 	if b, ok := streamBody.(*idleTimeoutBody); !ok {
 		t.Fatalf("应返回 idleTimeoutBody，实际 %T", streamBody)
-	} else if b.first != rt.StreamIdle {
-		t.Fatalf("流式首字节预算 = %v，期望 %v", b.first, rt.StreamIdle)
+	} else if b.first != rt.FirstByte {
+		t.Fatalf("流式首字节预算 = %v，期望 %v", b.first, rt.FirstByte)
+	} else if b.idle != rt.StreamIdle {
+		t.Fatalf("流式帧间预算 = %v，期望 %v", b.idle, rt.StreamIdle)
 	}
 
-	blockBody := s.holdResponseBody(newSlowBody(), "acct", false, rt)
+	blockBody := s.holdResponseBody(newSlowBody(), "acct", rt)
 	defer blockBody.Close()
 	if b, ok := blockBody.(*idleTimeoutBody); !ok {
 		t.Fatalf("应返回 idleTimeoutBody，实际 %T", blockBody)

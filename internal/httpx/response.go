@@ -33,6 +33,16 @@ func WriteErr(w http.ResponseWriter, code int, msg, typ string) {
 	})
 }
 
+// WriteErrCode 与 WriteErr 相同，但 error.code 用调用方给的字符串。
+//
+// 用于需要标准错误码让客户端自动处置的场景（如 OpenAI 的
+// context_length_exceeded 触发客户端压缩历史，而不是盲重试）。
+func WriteErrCode(w http.ResponseWriter, code int, msg, typ, errCode string) {
+	WriteJSON(w, code, map[string]any{
+		"error": map[string]any{"message": msg, "type": typ, "code": errCode},
+	})
+}
+
 // WriteRawJSON 直接写出已生成的 JSON 字节，避免再次序列化。
 func WriteRawJSON(w http.ResponseWriter, code int, raw []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

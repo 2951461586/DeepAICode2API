@@ -178,7 +178,7 @@ func (s *Server) tryOpenAccount(ctx context.Context, acct *deepai.Account, req o
 		s.noteProxyResult(acct, true)
 		s.Pool.MarkResult(acct.ID, true, "")
 		s.Pool.BindSticky(req.affinity, acct.ID)
-		resp.Body = s.holdResponseBody(resp.Body, acct.ID, req.stream, req.rt)
+		resp.Body = s.holdResponseBody(resp.Body, acct.ID, req.rt)
 		return attemptOutcome{resp: resp}
 	}
 
@@ -218,7 +218,7 @@ func (s *Server) tryOpenAccount(ctx context.Context, acct *deepai.Account, req o
 				if retry.StatusCode/100 == 2 {
 					s.Pool.MarkResult(acct.ID, true, "")
 					s.Pool.BindSticky(req.affinity, acct.ID)
-					retry.Body = s.holdResponseBody(retry.Body, acct.ID, req.stream, req.rt)
+					retry.Body = s.holdResponseBody(retry.Body, acct.ID, req.rt)
 					return attemptOutcome{resp: retry}
 				}
 				payload2, _ := io.ReadAll(io.LimitReader(retry.Body, 4<<20))
@@ -276,6 +276,22 @@ func (s *Server) tryOpenAccount(ctx context.Context, acct *deepai.Account, req o
 		return attemptOutcome{err: httpErr}
 	// 容量拒绝：池里还有空槽就立刻换号；整池都满了才按 Retry-After 等一次。
 	case actWaitCapacity:
+		// 会话粘性优先：如果这个号就是本会话绑定的号，先等一小会儿再同号重试一次，
+		// 避免一次换号就把前缀缓存丢掉（2026-12-18 线上：切换账号后缓存命中
+		// 从 71% 掉到 45%，140/1656 次轮次发生切号）。只等一次，超时或仍忙就按旧逻辑换号。
+		if acct.ID == s.Pool.StickyAccount(req.affinity) && !sameRetried[acct.ID] {
+			sameRetried[acct.ID] = true
+			wait := deepai.RetryAfter(resp, 2*time.Second)
+			if wait > stickyBusyWait {
+				wait = stickyBusyWait
+			}
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return attemptOutcome{err: ctx.Err(), stop: true}
+			}
+			return attemptOutcome{err: httpErr, retrySame: acct.ID}
+		}
 		if s.Pool.HasFree() {
 			return attemptOutcome{err: httpErr}
 		}
@@ -303,16 +319,16 @@ const checkInSlowWarn = 2 * time.Second
 // 两条「返回 2xx」的路径（正常响应与请求体形状回退重试）必须完全一致：
 // 漏掉任何一层，上游发完首帧后挂住时就会把连接与账号槽位一起挂到客户端断开。
 // 历史上回退路径就漏了外层，这是回归测试要锁住的点。
-func (s *Server) holdResponseBody(body io.ReadCloser, acctID string, stream bool, rt store.Runtime) io.ReadCloser {
-	firstByte := rt.StreamIdle
-	if !stream {
-		// 非流式：首字节可能要等很久（长思考），之后才按帧间空闲判死。
-		firstByte = rt.FirstByte
-	}
+//
+// 首字节预算流式与非流式统一用 first_byte_sec：上游排队 / 长思考下 SSE 首帧
+// 也可能超过两分钟（2026-12-18 线上 251 条 502 全是 120s 无数据，
+// deepseek-v4.1-flash 成功请求的 p99 就贴着 118.5s）；拿到首字节后仍切回
+// stream_idle_sec 的帧间空闲预算，发完首帧挂住照样判死。
+func (s *Server) holdResponseBody(body io.ReadCloser, acctID string, rt store.Runtime) io.ReadCloser {
 	return newIdleTimeoutBody(
 		s.Pool.WrapBody(body, acctID),
 		rt.StreamIdle,
-		firstByte,
+		rt.FirstByte,
 	)
 }
 
@@ -351,7 +367,7 @@ func writeUpstreamErr(w http.ResponseWriter, err error) {
 	if errors.As(err, &bce) {
 		// issue #7 的 reject 模式：这是调用方的请求形状问题，不是上游故障，
 		// 回 400 invalid_request_error（而不是 502 upstream_error）。
-		httpx.WriteErr(w, http.StatusBadRequest, bce.Error(), "invalid_request_error")
+		httpx.WriteErrCode(w, http.StatusBadRequest, bce.Error(), "invalid_request_error", contextLengthExceededCode)
 		return
 	}
 	var he *deepai.HTTPError
@@ -379,7 +395,7 @@ func writeUpstreamErr(w http.ResponseWriter, err error) {
 func writeAnthropicUpstreamErr(w http.ResponseWriter, err error) {
 	var bce *bodyCapError
 	if errors.As(err, &bce) {
-		writeAnthropicErr(w, http.StatusBadRequest, "invalid_request_error", bce.Error())
+		writeAnthropicErrCode(w, http.StatusBadRequest, "invalid_request_error", bce.Error(), contextLengthExceededCode)
 		return
 	}
 	var he *deepai.HTTPError
@@ -410,3 +426,6 @@ const (
 	admissionWait = 2 * time.Second
 	admissionPoll = 50 * time.Millisecond
 )
+
+// stickyBusyWait 是「粘性账号 409 session_busy」时愿意为保住前缀缓存多等多久的上限。
+const stickyBusyWait = 2 * time.Second

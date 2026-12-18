@@ -141,7 +141,7 @@ func TestAdminVersionDevBuild(t *testing.T) {
 // TestAdminVersionUpstreamFailure 验证上游失败时仍返回 200 + 当前版本。
 func TestAdminVersionUpstreamFailure(t *testing.T) {
 	withUpdateFeed(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
+		w.WriteHeader(http.StatusInternalServerError)
 	})
 	s, _ := newTestServer(t, nil)
 	s.SetVersion("v0.1.0")
@@ -161,6 +161,52 @@ func TestAdminVersionUpstreamFailure(t *testing.T) {
 	// 方法不对时 405。
 	if rec := do(t, s, http.MethodPost, "/admin/api/version", "", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST 应回 405，实际 %d", rec.Code)
+	}
+}
+
+// TestAdminVersionFallsBackToRedirectOnRateLimit 固化 API 403/429 时退回
+// github.com 的 releases/latest 302（匿名 API 按 IP 60/h，线上共享出口常吃 403）。
+func TestAdminVersionFallsBackToRedirectOnRateLimit(t *testing.T) {
+	_ = withUpdateFeed(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://github.com/2951461586/DeepAICode2API/releases/tag/v0.9.9")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer mirror.Close()
+	oldMirror := updateMirrorURL
+	updateMirrorURL = mirror.URL
+	t.Cleanup(func() { updateMirrorURL = oldMirror })
+
+	s, _ := newTestServer(t, nil)
+	s.SetVersion("v0.1.0")
+	out := decodeJSON[map[string]any](t, do(t, s, http.MethodGet, "/admin/api/version", "", "").Body.Bytes())
+	if out["latest"] != "v0.9.9" || out["update_available"] != true {
+		t.Fatalf("应回退取到 v0.9.9 并提示更新：%v", out)
+	}
+}
+
+// TestAdminVersionFailureCachedBriefly 固化「失败结果只缓存 60s」，
+// 不能把一次 403 锁死 6 小时。
+func TestAdminVersionFailureCachedBriefly(t *testing.T) {
+	hits := withUpdateFeed(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	s, _ := newTestServer(t, nil)
+	s.SetVersion("v0.1.0")
+	_ = do(t, s, http.MethodGet, "/admin/api/version", "", "")
+	_ = do(t, s, http.MethodGet, "/admin/api/version", "", "")
+	if hits.Load() != 1 {
+		t.Fatalf("60s 内应命中失败缓存，实际 %d 次", hits.Load())
+	}
+	// 把缓存时间往前推 60s，下一次应重新查。
+	s.update.mu.Lock()
+	s.update.at = s.update.at.Add(-updateErrCacheTTL)
+	s.update.mu.Unlock()
+	_ = do(t, s, http.MethodGet, "/admin/api/version", "", "")
+	if hits.Load() != 2 {
+		t.Fatalf("失败缓存过期后应重查，实际 %d 次", hits.Load())
 	}
 }
 

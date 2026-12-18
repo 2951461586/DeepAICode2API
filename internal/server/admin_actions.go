@@ -115,6 +115,9 @@ type adminAssignProxyReq struct {
 	// Reassign 为 true 时覆盖已有代理；Clear 为 true 时清空（回滚用）。
 	Reassign bool `json:"reassign"`
 	Clear    bool `json:"clear"`
+	// Proxy 非空时直接指定目标出口（必须是 PROXY_POOL / PROXY_POOL_FILE 里已有的
+	// 一条）——用于把某个号从慢出口挪到快出口；留空仍然走「用者最少」自动分配。
+	Proxy string `json:"proxy"`
 }
 
 type adminMarkVerifiedReq struct {
@@ -362,6 +365,25 @@ func (s *Server) adminAssignProxy(w http.ResponseWriter, raw []byte) {
 		httpx.WriteErr(w, http.StatusBadRequest, "未配置代理池（PROXY_POOL / DEEPAI_REGISTER_PROXY_POOL / PROXY_POOL_FILE）", "invalid_request_error")
 		return
 	}
+	target := strings.TrimSpace(body.Proxy)
+	if target != "" {
+		if _, err := proxy.Parse(target); err != nil {
+			httpx.WriteErr(w, http.StatusBadRequest, "proxy 格式错误: "+err.Error(), "invalid_request_error")
+			return
+		}
+		inPool := false
+		for i := 0; i < pool.Len(); i++ {
+			p := pool.Next()
+			if p != "" && proxyEgressKey(p) == proxyEgressKey(target) {
+				target, inPool = p, true
+				break
+			}
+		}
+		if !inPool {
+			httpx.WriteErr(w, http.StatusBadRequest, "proxy 不在代理池配置里", "invalid_request_error")
+			return
+		}
+	}
 
 	// 选出口：优先用「当前账号数最少」的条目，同样多时按游标轮转。
 	//
@@ -399,7 +421,10 @@ func (s *Server) adminAssignProxy(w http.ResponseWriter, raw []byte) {
 		if !body.Reassign && strings.TrimSpace(a.Proxy) != "" {
 			return false
 		}
-		p := leastUsed()
+		p := target
+		if p == "" {
+			p = leastUsed()
+		}
 		if p == "" {
 			return false
 		}

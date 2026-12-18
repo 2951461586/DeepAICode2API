@@ -14,6 +14,25 @@ import (
 	"deepaicode2api/internal/store"
 )
 
+// nearCapWarnLast / nearCapWarnEvery 限制接近截断阈值的 WARN 频率：
+// 线上 25 分钟 90 条会把真信号淡没；BodyNearCap 字段仍逐条记录，查询不受影响。
+var nearCapWarnLast atomic.Int64
+
+const nearCapWarnEvery = 30 // 秒
+
+func warnNearCap(endpoint, model string, bytes, limit int) {
+	if nearCapAllowed(time.Now().Unix()) {
+		logx.Warn("上游请求体接近静默截断阈值（issue #7）",
+			"endpoint", endpoint, "model", model, "bytes", bytes, "limit", limit)
+	}
+}
+
+// nearCapAllowed 报告现在是否可打一条 near-cap WARN（滑动窗口 + CAS 去重）。
+func nearCapAllowed(now int64) bool {
+	last := nearCapWarnLast.Load()
+	return now-last >= nearCapWarnEvery && nearCapWarnLast.CompareAndSwap(last, now)
+}
+
 // record 记录一次请求元信息。
 // reqLog 是一次请求的日志上下文。
 //
@@ -191,9 +210,7 @@ func (l reqLog) doneStatus(status int, outLen int, usage gateway.Usage, err erro
 		// 90% 阈值：留一点余量给重试时补的 system 消息 / 报错前的重试。
 		if limit := respstate.ContextBodyBytes(); limit > 0 && l.outBytes >= limit*9/10 {
 			e.BodyNearCap = true
-			logx.Warn("上游请求体接近静默截断阈值（issue #7）",
-				"endpoint", l.endpoint, "model", l.model,
-				"bytes", l.outBytes, "limit", limit)
+			warnNearCap(l.endpoint, l.model, l.outBytes, limit)
 		}
 	}
 	if err != nil {

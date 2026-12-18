@@ -283,6 +283,7 @@ func (s *Server) streamResponsesAsChat(w http.ResponseWriter, r *http.Request, c
 		}
 		for _, tc := range d.ToolCalls {
 			gen.ToolCall(tc.Index, tc.ID, tc.Name, tc.Args)
+			outLen += len([]rune(tc.Args)) + len([]rune(tc.Name))
 		}
 		return true
 	})
@@ -353,6 +354,10 @@ func responsesTextLen(obj map[string]any) int {
 					total += jsonx.LenOfString(sm["text"])
 				}
 			}
+		case "function_call":
+			// 只出工具调用的响应也要计入，否则 output_len 记成 0。
+			total += jsonx.LenOfString(item["name"])
+			total += jsonx.LenOfString(item["arguments"])
 		}
 	}
 	return total
@@ -360,10 +365,8 @@ func responsesTextLen(obj map[string]any) int {
 
 // responsesEventTextLen 统计单个流事件的文本增量长度。
 func responsesEventTextLen(obj map[string]any) int {
-	if jsonx.StrOf(obj["type"]) == "response.output_text.delta" {
-		return len([]rune(jsonx.StrOf(obj["delta"])))
-	}
-	if jsonx.StrOf(obj["type"]) == "response.reasoning_summary_text.delta" {
+	switch jsonx.StrOf(obj["type"]) {
+	case "response.output_text.delta", "response.reasoning_summary_text.delta", "response.function_call_arguments.delta":
 		return len([]rune(jsonx.StrOf(obj["delta"])))
 	}
 	return 0

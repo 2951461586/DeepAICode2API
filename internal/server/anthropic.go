@@ -142,6 +142,7 @@ func (s *Server) streamAnthropic(w http.ResponseWriter, r *http.Request, payload
 		}
 		for _, tc := range d.ToolCalls {
 			block.ToolCall(tc.Index, tc.ID, tc.Name, tc.Args)
+			outLen += len([]rune(tc.Args)) + len([]rune(tc.Name))
 		}
 		return true
 	})
@@ -216,10 +217,17 @@ func estTokens(chars int) int {
 
 // writeAnthropicErr 按 Anthropic 的错误结构返回。
 func writeAnthropicErr(w http.ResponseWriter, code int, typ, msg string) {
-	httpx.WriteJSON(w, code, map[string]any{
-		"type":  "error",
-		"error": map[string]any{"type": typ, "message": msg},
-	})
+	writeAnthropicErrCode(w, code, typ, msg, "")
+}
+
+// writeAnthropicErrCode 同上，errCode 非空时在 error 里补一个 code 字段
+// （Anthropic 官方结构没有它，但 OpenAI 兼容客户端认 context_length_exceeded）。
+func writeAnthropicErrCode(w http.ResponseWriter, code int, typ, msg, errCode string) {
+	e := map[string]any{"type": typ, "message": msg}
+	if errCode != "" {
+		e["code"] = errCode
+	}
+	httpx.WriteJSON(w, code, map[string]any{"type": "error", "error": e})
 }
 
 // requestTimeout 返回设置里的请求超时。

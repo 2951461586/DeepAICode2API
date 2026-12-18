@@ -50,7 +50,8 @@
     - **请求体字节闸门**：`DEEPAI2API_CONTEXT_BODY_BYTES`（默认 `196608`，`0`/负数关闭）。
       `/v1/chat/completions`、`/v1/messages`、`/v1/responses` 全部生效，默认处置
       `body_cap_mode=reject`：超限直接回 400 `invalid_request_error`（带字节数 / 上限 /
-      压缩提示），不再把已知会被截断的请求送上游。控制台仍可改回 `warn`（只记
+      压缩提示，`error.code` 为 OpenAI 标准值 `context_length_exceeded`，让客户端触发
+      自动压缩而不是盲重试），不再把已知会被截断的请求送上游。控制台仍可改回 `warn`（只记
       `body_near_cap` + WARN，阈值 90%）。
     - 网关重放时若超过有效窗口，先由网关裁剪并在 input 留下「中间历史已省略」标记，
       也不让上游偷偷砍历史。

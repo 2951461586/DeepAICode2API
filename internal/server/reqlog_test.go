@@ -273,3 +273,19 @@ func TestReqLogRecordsSessionFingerprints(t *testing.T) {
 		t.Fatalf("Affinity 字符数 = %d，期望 64", n)
 	}
 }
+
+// TestNearCapAllowed 固化 near-cap WARN 的限频（30s 一条，线上 90 条/25min 太吵）。
+func TestNearCapAllowed(t *testing.T) {
+	old := nearCapWarnLast.Load()
+	nearCapWarnLast.Store(0)
+	t.Cleanup(func() { nearCapWarnLast.Store(old) })
+	if !nearCapAllowed(1000) {
+		t.Fatal("首条应放行")
+	}
+	if nearCapAllowed(1001) {
+		t.Fatal("30s 窗口内不应重复放行")
+	}
+	if !nearCapAllowed(1000 + nearCapWarnEvery) {
+		t.Fatal("窗口到期后应再次放行")
+	}
+}

@@ -85,7 +85,65 @@ func TestChatRejectsOversizedBodyWhenConfigured(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "invalid_request_error") {
 		t.Fatalf("错误类型应为 invalid_request_error，实际 %s", rec.Body.String())
 	}
+	// OpenAI 兼容客户端靠这个标准码触发自动压缩，而不是盲重试。
+	if !strings.Contains(rec.Body.String(), contextLengthExceededCode) {
+		t.Fatalf("错误码应为 %s，实际 %s", contextLengthExceededCode, rec.Body.String())
+	}
 	if n := upstreamCalls.Load(); n != 0 {
 		t.Fatalf("请求体超限应在选号前被拒，实际上游被调用 %d 次", n)
+	}
+}
+
+// TestAnthropicRejectsOversizedBodyWithCode 确认 /v1/messages 也带标准码。
+func TestAnthropicRejectsOversizedBodyWithCode(t *testing.T) {
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "不该被调用", http.StatusInternalServerError)
+	})
+	s, key := newTestServer(t, u)
+	cap := store.MinContextBodyBytes
+	s.Store.UpdateSettings(func(st *store.Settings) {
+		st.ContextBodyBytes = cap
+		st.BodyCapMode = store.BodyCapReject
+	})
+	respstate.SetBodyLimit(cap)
+	t.Cleanup(func() { respstate.SetBodyLimit(0) })
+
+	padding := strings.Repeat("x", cap+1024)
+	body := `{"model":"deepseek-v4.1-flash","max_tokens":64,"messages":[{"role":"user","content":"` + padding + `"}]}`
+	rec := do(t, s, http.MethodPost, "/v1/messages", key, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("状态码 = %d，期望 400；body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), contextLengthExceededCode) {
+		t.Fatalf("Anthropic 错误也应带 %s，实际 %s", contextLengthExceededCode, rec.Body.String())
+	}
+}
+
+// TestChatTextLenCountsToolCalls 确认只出 tool_calls 的响应不再记成 0。
+func TestChatTextLenCountsToolCalls(t *testing.T) {
+	chunk := map[string]any{"choices": []any{map[string]any{
+		"delta": map[string]any{
+			"tool_calls": []any{map[string]any{
+				"function": map[string]any{"name": "ls", "arguments": `{"dir":"/tmp"}`},
+			}},
+		},
+	}}}
+	if got := chatTextLen(chunk); got != len("ls")+len(`{"dir":"/tmp"}`) {
+		t.Fatalf("chatTextLen = %d，期望 %d", got, len("ls")+len(`{"dir":"/tmp"}`))
+	}
+}
+
+// TestResponsesTextLenCountsFunctionCall 确认 function_call 也计入输出长度。
+func TestResponsesTextLenCountsFunctionCall(t *testing.T) {
+	obj := map[string]any{"output": []any{map[string]any{
+		"type": "function_call", "name": "ls", "arguments": `{"dir":"/tmp"}`,
+	}}}
+	if got := responsesTextLen(obj); got != len("ls")+len(`{"dir":"/tmp"}`) {
+		t.Fatalf("responsesTextLen = %d，期望 %d", got, len("ls")+len(`{"dir":"/tmp"}`))
+	}
+	ev := map[string]any{"type": "response.function_call_arguments.delta", "delta": "abc"}
+	if got := responsesEventTextLen(ev); got != 3 {
+		t.Fatalf("responsesEventTextLen = %d，期望 3", got)
 	}
 }

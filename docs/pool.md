@@ -41,7 +41,8 @@
 - 浏览器登录入池时按轮询自动分配一个出口；存量账号可随时补绑：
   `POST /admin/api/accounts {"action":"assign-proxy"}`
   （默认只补空值；`"reassign":true` 覆盖、`"clear":true` 回滚；
-  可用 `"id"` 或 `"group"` 限定范围）；
+  可用 `"id"` 或 `"group"` 限定范围；`"proxy":"http://…"` 直接指定池内目标出口，
+  用于把单个号从慢出口挪走）；
 - 推理侧按账号绑定的代理调用上游（`Server.clientFor`），管理接口只展示
   `host:port`，不泄露代理凭据；
 - 多样化出口有价值：每日免费 Theos 是**按网络（出口 IP）限额**发放的

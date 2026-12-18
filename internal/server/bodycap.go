@@ -20,6 +20,11 @@ type bodyCapError struct {
 	Limit int
 }
 
+// contextLengthExceededCode 是 OpenAI 兼容客户端用来识别「上下文超限」并触发
+// 自动压缩的标准错误码；网关此前回的是数字 400，客户端认不出只能盲重试
+// （2026-12-18 线上：392 条 400 里 24% 是同一请求体的重复重试）。
+const contextLengthExceededCode = "context_length_exceeded"
+
 func (e *bodyCapError) Error() string {
 	return fmt.Sprintf("请求体 %d 字节超过网关上下文安全上限 %d 字节：上游在约 196 KB 起会静默丢掉开头的 system 与历史"+
 		"（issue #7），表现为 Agent 反复重跑同一批工具调用（issue #16）。请压缩历史 / 减少 tools 后重试。"+

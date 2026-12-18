@@ -472,6 +472,12 @@ func AnthropicTextLen(msg map[string]any) int {
 			total += jsonx.LenOfString(cm["text"])
 		case "thinking":
 			total += jsonx.LenOfString(cm["thinking"])
+		case "tool_use":
+			// 工具调用也要计入，否则「只出 tool_use」的响应 output_len 为 0。
+			total += jsonx.LenOfString(cm["name"])
+			if b, err := json.Marshal(cm["input"]); err == nil {
+				total += len([]rune(string(b)))
+			}
 		}
 	}
 	return total
