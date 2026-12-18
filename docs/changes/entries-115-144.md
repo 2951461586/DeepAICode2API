@@ -821,3 +821,51 @@ default_model=nemotron-3.5-lightning-free / lane 10 / drift 0`；三套路由 cu
 **附注（部署过程）**：Altare 团队 app 接口在 18 日傍晚一度全量 403（`whoami`/`teams`/`dns` 正常，
 `apps`/`docker`/`servers` 403），`altr login` 刷新 token 后仍 403，稍后自行恢复；`deploy-altare.sh`
 在 403 期间曾超时，恢复后手工 `altr docker set --tag v0.3.12` + `/healthz` 版本门禁通过。
+
+
+## 135. 2026-12-18 续深化：流式提交点状态机 + 选号计划并入 sticky/同号重试/出口冷却（v0.3.13）
+
+**① 4 条流式写入器合并为提交点状态机**（`internal/server/stream_session.go`）
+- 规则收成一条：**向客户端写出第一字节 = 提交点**。
+  - 提交前出错（上游 200 但首帧前 EOF/空闲超时、序列化失败等）→ 按协议回标准 HTTP 错误信封
+    （`policyFor` 决定状态码/type），客户端仍能按状态码重试；
+  - 提交后出错 → HTTP 状态已固定 200，按协议发流内 error 事件
+    （OpenAI：error 帧 + `[DONE]`；Anthropic：终止 `event: error`，不再补 `message_delta/stop`；
+    Responses 两条路径统一 `event: error` 且载荷带 `type:"error"`）；
+  - 正常结束 → 补终止帧（OpenAI `[DONE]`）+ 记一次 `rl.done`。
+- `streamChat` / `streamAnthropic` / `passthroughResponses` 流式分支 / `streamResponsesAsChat`
+  全部改用 `streamSession`；SSE 响应头改为**惰性提交**（第一次真正写数据时才 `newSSEWriter`），
+  Anthropic 的 `message_start` 与 Responses 的 `response.created` 也延后到首个上游 chunk
+  （或干净结束）才发 —— 首帧前的故障不再伪装成 200 的流内错误。
+- 测试：`TestStreamSessionCommitPoint`（三种协议 × 提交前/后 + 空成功流）、
+  `TestStreamPreCommitErrorBecomesHTTPError`（假上游 200 后首帧前断连 → 502 信封）、
+  `TestStreamPostCommitErrorKeepsSSE`（首帧后断连 → 200 SSE + error 帧）。
+
+**② 选号计划并入 sticky / 同号重试 / 出口冷却**（`internal/pool/pool.go`、`store`、`poolsvc`、`server/upstream.go`）
+- `pool.PlanRoute(accounts, RoutePlan{Group, Sticky, RetrySame, AvoidCooling, RequireQuota, Cursor})`
+  是唯一的路由计划（纯函数）：`retry_same`（优先、忽略冷却）→ `sticky`（被冷却排除则不在此档）
+  → 常规轮询（`PlanOrder`：quota → fallback 档，失败数升序 + 游标轮询；先排除冷却出口，
+  若会清空候选则放开冷却兜底）。
+- `store.RouteCandidates` 在锁内读取游标生成计划、`AdvanceCursor` 仅在常规轮询命中后推进；
+  `poolsvc.Route` 按计划顺序 `Acquire` 槽位并返回理由；`Pick`/`PickAvoidingFor` 委托给 `Route`，
+  `openModel` 直接消费 `pool.RoutePlan{Sticky: s.Pool.StickyAccount(affinity), RetrySame, AvoidCooling, RequireQuota}`，
+  不再在 handler/upstream 里各自判断粘性与冷却。
+- 测试：`TestPlanRouteOrderAndFallback`、`TestRouteExplainsReasonAndRespectsBusy`；既有
+  `PickAvoiding*` 回归用例全部原样通过（行为等价）。
+
+**③ 审计脚本对账在并发流量下的收敛**
+- `scripts/audit.py` 的 `--prev` 增量对账改为「重抓 metrics/stats/logs 三元组直到三处增量一致
+  （最多 8 次、间隔 0.5s）」——线上有并发请求时单次抓取会错开 1 条（实测 v0.3.13 S2 第一次
+  Δoutcomes=41 vs Δstats=40）。
+
+**验证**
+- 本地：`go test ./...`、`go vet ./...`、`scripts/lint.sh --no-test`、`scripts/coverage-gate.sh`、
+  `ruff check scripts/audit.py` 全绿。
+- 部署 v0.3.13（tag `v0.3.13`，镜像 digest `sha256:59c344ba…`）：`/healthz`
+  `version=v0.3.13 / status=ok / ready=12 / canary_ok=true / models=35 / models_unavailable=[]`。
+- 压测（`scripts/ab-load.mjs`，glm-5.3-flash）：CONC=8/TOTAL=16 → 16/16 200（p95 4.6s）；
+  CONC=12/TOTAL=24 → 24/24 200（p95 4.7s）。
+- 线上对账（S1 → 压测 → S2 `--prev`）：`checks: 10 FAIL=0 WARN=2`，
+  `reconcile.total PASS（Δoutcomes=43 = Δstats=43 = Δlogs=43）`、`reconcile.failed PASS（0=0=0）`、
+  `metrics.classes==dur_count PASS（70=70）`；WARN 仍是存量 model_not_found 27 / body_cap 重复 25。
+- 上游目录同轮 34 → 35（`subq-savant-1.4` 重新上架），`docs/models.md` 已刷新（4 免费 / 31 付费）。

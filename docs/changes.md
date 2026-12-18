@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.13 | 135 | 续深化：4 条流式写入器合并为**提交点状态机**（首字节前出错回 HTTP 错误信封、之后回协议内 error 事件；SSE 头惰性提交）+ 选号计划 `pool.PlanRoute` 并入 sticky / 同号重试 / 出口冷却（`poolsvc.Route` 唯一执行入口）+ `audit.py` 并发下对账重试收敛；线上 S1/S2 对账 Δ=43 全 PASS |
 | v0.3.12 | 134 | 深入重构（减法）：单一结果事实流（`OutcomeFailed` + `recordOutcome` 唯一写入 + `gateway_outcomes_total`，修 `/metrics` 端点直方图漏 label 的重复样本 bug）+ 错误策略单源 `policyFor`（Anthropic 超时统一 504）+ 纯函数选号规划 `pool.PlanOrder`（preferred/quota/fallback 可解释）+ 模型可用性事实 `modelhealth`（`model_not_found` 10 分钟时效、默认模型自动降级、`/healthz.models_unavailable`）+ `scripts/audit.py` 证据管线；线上 S1/S2 对账 Δoutcomes=Δstats=Δlogs=48 全 PASS |
 | v0.3.11 | 133 | 线上深度扫描七项优化：body-cap 400 标准错误码 `context_length_exceeded`（三套路由）+ 流式首字节预算拆到 `first_byte_sec`（治 251 条 2m 空闲误杀）+ `output_len` 计入工具调用 + 粘性号 409 先等再同号重试（保前缀缓存）+ `assign-proxy` 指定出口（8001→8004 挪号）+ 版本检查 403 回退/失败缓存 60s + `log_keep` 3000 / `request_timeout` 300；同轮上游目录 33→35（免费 11→4、`default` = `nemotron-3.5-lightning-free`）；线上压测 16/24/32 并发全 200 |
 | v0.3.10 | 132 | 客户端 **0.3.60** 同步：白盒复核（0.3.59 → 0.3.60 双包 diff）唯一协议变更是车道 **9 → 10**（`Theos:"10"`）+ `AppVersion`；`LaneVersion` 10 / `AppVersion` 0.3.60 已跟，上游实测 9 / 10 放行、11 返 426；模型目录 33 条四列零漂移（`models-diff.py` 改读 `catalog_context_window`） |

@@ -40,9 +40,9 @@ def fetch(url, headers=None, timeout=25):
         raise ValueError(f"unsupported scheme for audit: {scheme!r}")
     hdrs = {"User-Agent": "deepaicode2api-audit/1.0"}
     hdrs.update(headers or {})
-    req = urllib.request.Request(url, headers=hdrs)  # nosec B310 - scheme checked above
+    req = urllib.request.Request(url, headers=hdrs)  # nosemgrep  # nosec B310 - scheme checked above
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - scheme checked above
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # nosemgrep  # nosec B310 - scheme checked above
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -173,6 +173,24 @@ def log_summary(logs, since=0):
     }
 
 
+def fetch_reconcile_triple(base, admin):
+    """抓一组「尽量同一时刻」的 metrics / stats / logs（线上有并发流量，
+    顺序抓取会差 1 条；调用方用不等重试直到三处增量一致）。"""
+    _, mb = fetch(base + "/metrics", admin)
+    mp = parse_metrics(mb.decode("utf-8", "replace"))
+    _, ob = fetch(base + "/admin/api/overview", admin)
+    try:
+        od = json.loads(ob.decode("utf-8", "replace"))
+    except ValueError:
+        od = {}
+    _, lb = fetch(base + "/admin/api/logs?limit=2000", admin)
+    try:
+        logs = (json.loads(lb.decode("utf-8", "replace")).get("logs") or [])
+    except ValueError:
+        logs = []
+    return mp, (od.get("stats") or {}), logs
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default=os.environ.get("BASE", "https://deepaicode2api.go.altare.global"))
@@ -298,33 +316,43 @@ def main():
             if not same_proc:
                 check("reconcile.same_process", "WARN", "进程重启过或旧版本缺 outcome 计数，跳过增量对账")
             else:
-                d_out_tot = sum(co.values()) - sum(po.values())
-                d_out_fail = co.get("failed", 0) - po.get("failed", 0)
-                d_stats_tot = stats.get("total_requests", 0) - ps.get("total_requests", 0)
-                d_stats_fail = stats.get("failed_requests", 0) - ps.get("failed_requests", 0)
-                ls = log_summary(logs, since=prev_ts)
-                oldest = min((e.get("time", 0) for e in logs), default=0)
-                # 拉回来的日志窗口最老一条必须不晚于 prev：才说明 since prev 没被 limit 截断。
-                covered = bool(logs) and oldest > 0 and oldest <= prev_ts
-                fail_logs = 0
-                for e in logs:
-                    if e.get("time", 0) < prev_ts:
-                        continue
-                    st = e.get("status")
-                    if (st >= 400 or e.get("err")) and st != 499:
-                        fail_logs += 1
-                delta = {
-                    "since": prev_ts, "outcomes_total": d_out_tot, "stats_total": d_stats_tot, "logs_n": ls["n"],
-                    "outcomes_failed": d_out_fail, "stats_failed": d_stats_fail, "logs_failed": fail_logs,
-                    "logs_covered": covered,
-                }
-                eq_tot = d_out_tot == d_stats_tot == ls["n"]
-                eq_fail = d_out_fail == d_stats_fail == fail_logs
+                # 线上请求是并发进来的：单次抓取会错开 1 条。重抓直到三处增量一致（最多 8 次）。
+                win: dict[str, int | bool] = {}
+                oldest = 0
+                covered = False
+                for _ in range(8):
+                    mp_r, stats_r, logs_r = fetch_reconcile_triple(base, admin)
+                    co_r = mp_r["outcomes"]
+                    d_out_tot = sum(co_r.values()) - sum(po.values())
+                    d_out_fail = co_r.get("failed", 0) - po.get("failed", 0)
+                    d_stats_tot = stats_r.get("total_requests", 0) - ps.get("total_requests", 0)
+                    d_stats_fail = stats_r.get("failed_requests", 0) - ps.get("failed_requests", 0)
+                    ls = log_summary(logs_r, since=prev_ts)
+                    oldest = min((e.get("time", 0) for e in logs_r), default=0)
+                    covered = bool(logs_r) and oldest > 0 and oldest <= prev_ts
+                    fail_logs = 0
+                    for e in logs_r:
+                        if e.get("time", 0) < prev_ts:
+                            continue
+                        st = e.get("status")
+                        if (st >= 400 or e.get("err")) and st != 499:
+                            fail_logs += 1
+                    win = {
+                        "since": prev_ts, "outcomes_total": d_out_tot, "stats_total": d_stats_tot, "logs_n": ls["n"],
+                        "outcomes_failed": d_out_fail, "stats_failed": d_stats_fail, "logs_failed": fail_logs,
+                        "logs_covered": covered,
+                    }
+                    if d_out_tot == d_stats_tot == ls["n"] and d_out_fail == d_stats_fail == fail_logs:
+                        break
+                    time.sleep(0.5)
+                delta = win
+                eq_tot = win.get("outcomes_total") == win.get("stats_total") == win.get("logs_n")
+                eq_fail = win.get("outcomes_failed") == win.get("stats_failed") == win.get("logs_failed")
                 if not covered:
                     check("reconcile.window_coverage", "WARN", f"日志最老一条 {oldest} 晚于 prev={prev_ts}（limit 截断）")
                 else:
-                    check("reconcile.total", "PASS" if eq_tot else "FAIL", f"Δoutcomes={d_out_tot} Δstats={d_stats_tot} Δlogs={ls['n']}")
-                    check("reconcile.failed", "PASS" if eq_fail else "FAIL", f"Δoutcomes_failed={d_out_fail} Δstats_failed={d_stats_fail} Δlogs_failed={fail_logs}")
+                    check("reconcile.total", "PASS" if eq_tot else "FAIL", f"Δoutcomes={win.get('outcomes_total')} Δstats={win.get('stats_total')} Δlogs={win.get('logs_n')}")
+                    check("reconcile.failed", "PASS" if eq_fail else "FAIL", f"Δoutcomes_failed={win.get('outcomes_failed')} Δstats_failed={win.get('stats_failed')} Δlogs_failed={win.get('logs_failed')}")
 
     summary = {
         "ts": int(now),

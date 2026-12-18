@@ -27,6 +27,7 @@
 | `beam-contributor` | Beam Contributor | 320,000 | 131,072 | **0** | 免费，纯文本（2026-12-18 新增） |
 | `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；实测上限 **256k**（260k 完整、320k 硬拒绝） |
 | `nemotron-3.5-lightning-free` | Nemotron 3.5 Lightning Free | 320,000 | 65,000 | **0** | 免费，纯文本，**当前默认模型**（2026-12-18 新增） |
+| `subq-savant-1.4` | SubQ Savant 1.4 | 320,000 | 131,072 | **0** | 免费（2026-12-18 新增，上线初期曾间歇 `model_not_found`） |
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1214 | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos；上游下拉是 `DeepSeek V4.1 Flash 1214`） |
 | `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos）；实测 320k 完整（见 [api.md](api.md) 上下文契约） |
 | `muse-ember` | Muse Ember 1.1 | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos；标称上下文同日从 1,048,576 改回 320,000） |
