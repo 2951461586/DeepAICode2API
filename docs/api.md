@@ -24,6 +24,21 @@
 | POST | `/v1/messages` | 流式 / 非流式，支持 `tool_use`、`thinking`、图片 |
 | POST | `/v1/messages/count_tokens` | 本地估算（上游不提供） |
 
+#### 流式错误语义（提交点）
+
+所有流式接口（`/v1/chat/completions`、`/v1/messages`、`/v1/responses`）遵守同一条规则：
+**网关向客户端写出第一字节就是提交点**（SSE 响应头惰性提交，见 `stream_session.go`）。
+
+- 提交**之前**失败（上游 200 但首帧前就 EOF / 空闲超时、序列化失败等）：按协议回标准 HTTP
+  错误信封，状态码来自 `policyFor`（如 502 / 504 / 429），客户端可以按状态码重试；
+- 提交**之后**失败（流已开始时上游断流 / 空闲超时）：HTTP 状态已固定 200，只能在流内收尾——
+  OpenAI 流发 `data: {"error":{...}}` + `data: [DONE]`；Anthropic 流发 `event: error`
+  （终止事件，不再补 `message_delta` / `message_stop`）；Responses 流发 `event: error` 且
+  载荷为 `{"type":"error","message":…}`（透传与合成两条路径一致）；
+- 空成功流也会建立 SSE 响应（OpenAI 补 `[DONE]`）；Anthropic 的 `message_start`、Responses
+  合成路径的 `response.created` 都在收到首个上游 chunk（或干净结束）时才发出，因此首帧前故障
+  不会伪装成 200 的流内错误。
+
 #### 上下文契约：`/v1/responses` 服务端历史暂存（链式续接）
 
 三套协议中，`/v1/chat/completions` 与 `/v1/messages` 仍按「调用方每轮发完整历史」工作
