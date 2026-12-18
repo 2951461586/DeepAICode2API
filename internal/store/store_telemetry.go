@@ -84,13 +84,22 @@ func (s *Store) Logs(limit int) []LogEntry {
 	return logs.tail(limit)
 }
 
+// OutcomeFailed 是「一次请求是否算失败」的唯一口径。
+//
+// 499（客户端先断开）不计失败；其余 status>=400 或带 Err 的都算。
+// Store.Record、/metrics 的 outcome 计数与对账测试都走这一处，
+// 新调用点不得再自己写一遍 (status>=400 || err!="")。
+func OutcomeFailed(e LogEntry) bool {
+	return (e.Status >= 400 || e.Err != "") && e.Status != StatusClientGone
+}
+
 // Record 记录一次请求结果并更新统计。
 func (s *Store) Record(e LogEntry, outChars int) {
 	s.mu.Lock()
 	s.st.Stats.TotalRequests++
 	// 499 是「客户端先走了」：既不计成功也不计失败，只留在日志里供排查。
 	// 否则一个关标签页的动作就会把线上失败率抬高（实测里 502 有 3/4 是这种）。
-	if (e.Status >= 400 || e.Err != "") && e.Status != StatusClientGone {
+	if OutcomeFailed(e) {
 		s.st.Stats.FailedRequests++
 	}
 	s.st.Stats.TotalCharsOut += int64(outChars)

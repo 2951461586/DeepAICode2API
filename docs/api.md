@@ -166,6 +166,7 @@ curl -s -H "X-Admin-Password: $DEEPAI2API_ADMIN_PASSWORD"      'http://127.0.0.1
 | `canary_ok` | 最近一次自检是否走通整条链路 |
 | `canary_age_sec` | 距今秒数；`0` = 启动后还没跑过（首轮延后 45s） |
 | `canary_model` | 本次自检用的模型（默认取目录默认模型，当前 `nemotron-3.5-lightning-free`） |
+| `models_unavailable` | 被上游明确判 `model_not_found` 的模型 ID 列表（10 分钟时效）：连续 2 次失败进入，成功一次清除；`default_model` 会跳过它们自动降级（v0.3.12） |
 | `canary_error` | 失败原因；`skipped: …` 表示本次不计结论（池忙 / 没账号 / **出口预检未通过走了直连**——
 直连撞 DNS 污染必超时，那不是上游结论），结论保留上一次 |
 

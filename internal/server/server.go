@@ -75,6 +75,9 @@ type Server struct {
 
 	// canary 是上游端到端自检的最近一次结论（见 canary.go）。
 	canary canaryState
+
+	// modelAvail 是上游能力事实：被上游明确判不可用的模型（见 modelhealth.go）。
+	modelAvail modelAvail
 }
 
 // New 构造服务。
@@ -255,9 +258,12 @@ func (s *Server) statusPayload() map[string]any {
 		// 线上到底按哪一档跑，不用去翻进程环境。
 		"proof":         deepai.ProofConfigFromEnv().Mode,
 		"models":        len(s.catalog()),
-		"default_model": s.Store.DefaultModel(),
-		"machine_id":    shortMachine(s.Store.MachineID()),
-		"machine_ready": s.Store.MachineID() != "",
+		"default_model": s.defaultModelID(),
+		// models_unavailable = 被上游明确判 model_not_found 的模型（10 分钟时效事实），
+		// 默认模型会跳过它们（见 modelhealth.go / defaultModelID）。
+		"models_unavailable": s.UnavailableModels(),
+		"machine_id":         shortMachine(s.Store.MachineID()),
+		"machine_ready":      s.Store.MachineID() != "",
 		// encrypted = 磁盘上的状态文件是否已是密文；master_key_set = 是否配了
 		// 主密钥。前者为 false 就是「上游 Key 明文落盘」（README 要求首次部署就开启）。
 		"encrypted":      s.Store.Encrypted(),

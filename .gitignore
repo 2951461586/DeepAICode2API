@@ -63,3 +63,6 @@ credentials*.json
 
 # 部署时的本机 compose 覆盖（网络 / 端口 / 镜像 tag），不入库
 /docker-compose.override.yml
+
+# 生产审计快照（scripts/audit.py 输出，含请求日志与账号信息）
+/evidence/

@@ -1,6 +1,10 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
 	"time"
 
 	"deepaicode2api/internal/deepai"
@@ -80,6 +84,73 @@ func sameAccountRetryable(e *deepai.HTTPError) bool {
 		return true
 	}
 	return false
+}
+
+// failurePolicy 是一次失败的统一描述（客户端信封 + 调度动作）。
+//
+// 同一批错误（bodyCapError / HTTPError / context 取消与超时 / 传输错误）
+// 此前在四处各分一套类：StatusOf（日志状态）、writeUpstreamErr（OpenAI 信封）、
+// writeAnthropicUpstreamErr（Anthropic 信封）、classifyUpstreamError +
+// sameAccountRetryable（重试）——改一个状态码要改四处，还可能互相矛盾。
+// 现在全部从 policyFor(err) 派生，不再有第二份开关。
+type failurePolicy struct {
+	status        int // 回给客户端的 HTTP 状态；0 = 不写响应
+	openaiType    string
+	anthropicType string
+	code          string // 非空时 error.code 用该字符串（如 context_length_exceeded）
+	message       string
+	rawBody       []byte // 非空时原始 JSON 透传（仅 OpenAI 信封）
+	action        upstreamAction
+	retrySame     bool // 同号再试一次（仅 5xx）
+	clientGone    bool // context.Canceled：客户端已断开，不能写响应
+}
+
+// anthropicErrType 把上游状态码映射成 Anthropic 错误信封的 type。
+func anthropicErrType(status int) string {
+	switch status {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
+		return "invalid_request_error"
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return "authentication_error"
+	case http.StatusTooManyRequests:
+		return "rate_limit_error"
+	}
+	return "api_error"
+}
+
+// policyFor 是错误 → 统一策略的纯函数（日志状态、两套信封、重试动作共用）。
+func policyFor(err error) failurePolicy {
+	if err == nil {
+		return failurePolicy{status: http.StatusOK, action: actReturn}
+	}
+	var bce *bodyCapError
+	if errors.As(err, &bce) {
+		return failurePolicy{
+			status: http.StatusBadRequest, openaiType: "invalid_request_error",
+			anthropicType: "invalid_request_error", code: contextLengthExceededCode,
+			message: bce.Error(), action: actReturn,
+		}
+	}
+	var he *deepai.HTTPError
+	if errors.As(err, &he) && he.Status >= 100 && he.Status < 600 {
+		p := failurePolicy{
+			status: he.Status, openaiType: "upstream_error",
+			anthropicType: anthropicErrType(he.Status), message: he.Error(),
+			action: classifyUpstreamError(he), retrySame: sameAccountRetryable(he),
+		}
+		if json.Valid(he.Body) && len(he.Body) > 0 {
+			p.rawBody = he.Body
+		}
+		return p
+	}
+	if errors.Is(err, context.Canceled) {
+		return failurePolicy{clientGone: true, openaiType: "upstream_error", anthropicType: "api_error", message: err.Error(), action: actReturn}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		// 两套协议现在给同一个 504（旧实现 Anthropic 这边回 502 api_error，与日志状态也对不上）。
+		return failurePolicy{status: http.StatusGatewayTimeout, openaiType: "upstream_error", anthropicType: "api_error", message: "上游请求超时", action: actReturn}
+	}
+	return failurePolicy{status: http.StatusBadGateway, openaiType: "upstream_error", anthropicType: "api_error", message: err.Error(), action: actReturn}
 }
 
 // quotaExhaustedFallback 是 theos_exhausted 没给 refresh_at 时的恢复等待。

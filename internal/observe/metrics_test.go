@@ -176,3 +176,35 @@ func TestIsStaticAsset(t *testing.T) {
 		}
 	}
 }
+
+// TestPrometheusEndpointHistogramLabels 固化 2026-12-18 审计发现的 bug：
+// 按端点的直方图此前只给 bucket 加标签，_sum/_count 漏了标签，与全局
+// 无标签 series 重名不同值（Prometheus 视为重复样本，抓取会失败）。
+func TestPrometheusEndpointHistogramLabels(t *testing.T) {
+	m := NewMetrics()
+	m.Observe("chat", 200, 300*time.Millisecond)
+	m.Observe("responses", 200, 2*time.Second)
+	m.ObserveOutcome(false, false)
+	m.ObserveOutcome(false, false)
+
+	var b strings.Builder
+	m.WritePrometheus(&b, PromExtra{})
+	body := b.String()
+
+	for _, needle := range []string{
+		`gateway_request_duration_seconds_count{endpoint="chat"} 1`,
+		`gateway_request_duration_seconds_count{endpoint="responses"} 1`,
+		`gateway_request_duration_seconds_sum{endpoint="chat"}`,
+	} {
+		if !strings.Contains(body, needle) {
+			t.Fatalf("/metrics 缺少 %q\n%s", needle, body)
+		}
+	}
+	// 无标签的全局 count 只能出现一次（标签版不算）。
+	if n := strings.Count(body, "\ngateway_request_duration_seconds_count "); n != 1 {
+		t.Fatalf("无标签 count 行出现 %d 次，期望 1\n%s", n, body)
+	}
+	if !strings.Contains(body, `gateway_outcomes_total{class="ok"} 2`) {
+		t.Fatalf("/metrics 缺少 outcome 计数:\n%s", body)
+	}
+}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -153,5 +154,39 @@ func TestOpenModelRetries5xxOnSameAccount(t *testing.T) {
 	}
 	if keys[0] != keys[1] {
 		t.Fatalf("重试换了号：%v —— 5xx 应在同一个号上重试以保住前缀缓存", keys)
+	}
+}
+
+// TestPolicyForIsSingleSource 固化「日志状态 / 两套信封 / 重试动作同一来源」：
+// body-cap 带字符串错误码、HTTPError 原样透传、超时两套协议都给 504。
+func TestPolicyForIsSingleSource(t *testing.T) {
+	bce := &bodyCapError{Bytes: 300000, Limit: 196608}
+	p := policyFor(bce)
+	if p.status != 400 || p.code != contextLengthExceededCode || p.anthropicType != "invalid_request_error" {
+		t.Fatalf("body-cap 策略错误: %+v", p)
+	}
+
+	raw := []byte(`{"error":{"code":"bad_param","message":"bad"}}`)
+	p = policyFor(&deepai.HTTPError{Op: "上游推理", Status: 400, Body: raw})
+	if p.status != 400 || string(p.rawBody) != string(raw) || p.retrySame {
+		t.Fatalf("400 策略错误（应原样透传且不重试）: %+v", p)
+	}
+	if p.anthropicType != "invalid_request_error" {
+		t.Fatalf("400 anthropicType = %q", p.anthropicType)
+	}
+
+	p = policyFor(&deepai.HTTPError{Status: 502, Body: []byte("oops")})
+	if p.status != 502 || p.retrySame != true || p.action != actRetryOther {
+		t.Fatalf("502 策略错误: %+v", p)
+	}
+
+	p = policyFor(context.DeadlineExceeded)
+	if p.status != 504 || p.message != "上游请求超时" {
+		t.Fatalf("超时策略错误: %+v", p)
+	}
+
+	p = policyFor(context.Canceled)
+	if !p.clientGone || p.status != 0 {
+		t.Fatalf("客户端断开策略错误: %+v", p)
 	}
 }

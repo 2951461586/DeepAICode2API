@@ -362,60 +362,37 @@ func (s *Server) callJSON(ctx context.Context, path string, payload map[string]a
 }
 
 // writeUpstreamErr 把上游错误原样（或包装后）返回给客户端。
+//
+// 分类全部来自 policyFor（见 upstream_policy.go）：这里只负责把策略写出去，
+// 不再自己重写一遍错误类型判断（错误信封与日志状态用同一份分类）。
 func writeUpstreamErr(w http.ResponseWriter, err error) {
-	var bce *bodyCapError
-	if errors.As(err, &bce) {
-		// issue #7 的 reject 模式：这是调用方的请求形状问题，不是上游故障，
-		// 回 400 invalid_request_error（而不是 502 upstream_error）。
-		httpx.WriteErrCode(w, http.StatusBadRequest, bce.Error(), "invalid_request_error", contextLengthExceededCode)
+	p := policyFor(err)
+	if p.clientGone || p.status == 0 {
 		return
 	}
-	var he *deepai.HTTPError
-	if errors.As(err, &he) {
-		if json.Valid(he.Body) && len(he.Body) > 0 {
-			// 走统一的原始 JSON 写出：Content-Type 与状态码只在 writeRawJSON 一处维护，
-			// 避免每个错误分支各拼一遍响应头。写的是 JSON，不是 HTML。
-			httpx.WriteRawJSON(w, he.Status, he.Body)
-			return
-		}
-		httpx.WriteErr(w, he.Status, he.Error(), "upstream_error")
+	if len(p.rawBody) > 0 {
+		// 上游回了合法 JSON：原样透传（Content-Type/状态码由 WriteRawJSON 维护）。
+		httpx.WriteRawJSON(w, p.status, p.rawBody)
 		return
 	}
-	if errors.Is(err, context.Canceled) {
+	if p.code != "" {
+		httpx.WriteErrCode(w, p.status, p.message, p.openaiType, p.code)
 		return
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		httpx.WriteErr(w, http.StatusGatewayTimeout, "上游请求超时", "upstream_error")
-		return
-	}
-	httpx.WriteErr(w, http.StatusBadGateway, err.Error(), "upstream_error")
+	httpx.WriteErr(w, p.status, p.message, p.openaiType)
 }
 
 // writeAnthropicUpstreamErr 按 Anthropic 错误结构回传上游错误。
 func writeAnthropicUpstreamErr(w http.ResponseWriter, err error) {
-	var bce *bodyCapError
-	if errors.As(err, &bce) {
-		writeAnthropicErrCode(w, http.StatusBadRequest, "invalid_request_error", bce.Error(), contextLengthExceededCode)
+	p := policyFor(err)
+	if p.clientGone || p.status == 0 {
 		return
 	}
-	var he *deepai.HTTPError
-	if errors.As(err, &he) {
-		typ := "api_error"
-		switch he.Status {
-		case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
-			typ = "invalid_request_error"
-		case http.StatusUnauthorized, http.StatusForbidden:
-			typ = "authentication_error"
-		case http.StatusTooManyRequests:
-			typ = "rate_limit_error"
-		}
-		writeAnthropicErr(w, he.Status, typ, he.Error())
+	if p.code != "" {
+		writeAnthropicErrCode(w, p.status, p.anthropicType, p.message, p.code)
 		return
 	}
-	if errors.Is(err, context.Canceled) {
-		return
-	}
-	writeAnthropicErr(w, http.StatusBadGateway, "api_error", err.Error())
+	writeAnthropicErr(w, p.status, p.anthropicType, p.message)
 }
 
 // admissionWait / admissionPoll 是「池里暂时没有空槽」时的排队上限与轮询间隔。

@@ -37,4 +37,5 @@
 | `cache-hit.mjs` | Node.js | 缓存命中率下钻分析：按模型 / 端点 / 小时 / 密钥拆解 `cached_tokens / prompt_tokens` | `ADMIN_PW=... node scripts/cache-hit.mjs` |
 | `prefix-churn.mjs` | Node.js | 前缀抖动体检：按 `affinity` 分组检查 `prefix` 指纹稳定性，区分客户端重写前缀与换号/TTL 过期 | `ADMIN_PW=... node scripts/prefix-churn.mjs` |
 | `measure-startup.py` | Python 3 | 测量进程启动到 `/health` 可服务的耗时（含上游不可达场景回归） | `python scripts/measure-startup.py <binary> <port> <dataPath>` |
+| `audit.py` | Python 3（stdlib） | 生产审计快照 + 机检不变量 + 跨快照对账（`evidence/`，gitignored）：抓 healthz/overview/settings/accounts/models/logs/metrics，检查 /metrics 自洽、outcome 与 stats/日志增量相等、body-cap / model_not_found / idle 分布；有 FAIL 退出码 1 | `ADMIN_PW=… GATEWAY_KEY=… python scripts/audit.py [--prev evidence/<上次>]` |
 | `console-e2e.mjs` | Node.js + 无头 Chrome（CDP） | 驱动无头 Chrome 验证控制台真实交互（零 JS 异常、账号表渲染、菜单弹出、表头排序、`?lang=en` 切换） | `BASE=http://127.0.0.1:10087 ADMIN_PW=... node scripts/console-e2e.mjs` |

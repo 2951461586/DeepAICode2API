@@ -216,7 +216,16 @@ func (l reqLog) doneStatus(status int, outLen int, usage gateway.Usage, err erro
 	if err != nil {
 		e.Err = err.Error()
 	}
-	l.s.Store.Record(e, outLen)
+	l.s.noteModelOutcome(l.model, err)
+	l.s.recordOutcome(e, outLen)
+}
+
+// recordOutcome 是推理请求结果的**唯一写入点**：
+// 同一次写入同时更新 /metrics outcome 计数器与 Store 统计/日志，
+// 两边用同一个 store.OutcomeFailed 口径，可机检对账。
+func (s *Server) recordOutcome(e store.LogEntry, outLen int) {
+	s.metrics.ObserveOutcome(store.OutcomeFailed(e), e.Status == store.StatusClientGone)
+	s.Store.Record(e, outLen)
 }
 
 // apiKey 返回本次请求的调用密钥。

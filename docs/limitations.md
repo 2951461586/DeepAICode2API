@@ -93,6 +93,12 @@
 - **预置桌面端形状**（`preset_desktop_shape`，默认关）：对已确认需要桌面端形状的
   调用方（按 API Key 记忆 10 分钟），在首次发送前补 system 消息，省掉一次注定
   失败的 400。关闭时仍走「透传 → 400 → 补形状重试」的学习路径；
+- **上游目录是承诺，不是事实**（v0.3.12）：目录把某模型标为可用/默认，不等于上游端点真的
+  接受它 —— 2026-12-18 线上 `nemotron-3.5-lightning-free` 作为默认模型仍返回 24 次
+  `400 model_not_found`、`subq-savant-1.4` 确定性不可用。网关把这类拒绝记成 10 分钟时效的
+  可用性事实（`modelhealth.go`）：5 分钟内连续 2 次进入不可用，成功一次即清除；
+  `defaultModelID` / `canaryModel` 自动跳过不可用模型（退到目录里第一个可用的免费模型），
+  `/healthz` 的 `models_unavailable` 展示当前事实；不持久化、重启重新观察；
 - **请求体上限与超限处置**（v0.3.9 起，`context_body_bytes` 默认 196608、
   `body_cap_mode` 默认 `reject`）：上游在约 196 KB 处会对请求体「静默砍头」
   （issue #7：保留尾部、丢掉开头的 system / 最初几轮，`usage.prompt_tokens`

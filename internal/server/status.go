@@ -1,11 +1,8 @@
 package server
 
 import (
-	"context"
-	"errors"
 	"net/http"
 
-	"deepaicode2api/internal/deepai"
 	"deepaicode2api/internal/store"
 )
 
@@ -15,33 +12,21 @@ import (
 
 // StatusOf 把一次请求的错误映射成日志里的状态码。
 //
-// 必须优先采信 HTTPError 里的真实状态：上游的 400（请求体/模型不被接受）、
-// 426（车道）、429（容量）都会被 writeUpstreamErr 原样回给客户端，若这里统一
-// 记成 502，控制台的「状态 ≥ 400」筛选、错误率与归因就全是错的。
+// 分类本身在 failurePolicy/policyFor（与客户端信封、重试动作同源），
+// 这里只做一层日志口径转换：
+//   - 4xx/5xx（含 body-cap 的 400、上游真实状态）直接采信；
+//   - 客户端断开记 499（不计失败，见 store.OutcomeFailed），不写响应；
+//   - 上游 3xx / 其他一律记 502（与旧口径一致：不能让日志里的「成功」掩盖异常）。
 func StatusOf(err error) int {
 	if err == nil {
 		return http.StatusOK
 	}
-	var he *deepai.HTTPError
-	if errors.As(err, &he) && he.Status >= 400 && he.Status < 600 {
-		return he.Status
-	}
-	// issue #7 reject 模式下的请求体超限：这是调用方的请求问题，日志必须记 400，
-	// 否则它会落到下面的 502 分支，和真正的代理 / 上游故障混在一起。
-	var bce *bodyCapError
-	if errors.As(err, &bce) {
-		return http.StatusBadRequest
-	}
-	// 这两个必须与 writeUpstreamErr 的实际响应一致，否则日志里的状态码会撒谎：
-	//   - 客户端断开：writeUpstreamErr 什么都不写（连接已经没了），日志记 499，
-	//     不计失败（见 store.Record）；
-	//   - 我们自己的超时：响应码是 504，日志却记 502，会让「上游 5xx」与
-	//     「请求超时」混在一起。
-	if errors.Is(err, context.Canceled) {
+	p := policyFor(err)
+	if p.clientGone {
 		return store.StatusClientGone
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return http.StatusGatewayTimeout
+	if p.status >= 400 && p.status < 600 {
+		return p.status
 	}
 	return http.StatusBadGateway
 }

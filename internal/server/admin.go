@@ -304,7 +304,7 @@ func (s *Server) handleAdminModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "count": len(models), "default_model": s.Store.DefaultModel(),
+		"ok": true, "count": len(models), "default_model": s.defaultModelID(),
 	})
 }
 

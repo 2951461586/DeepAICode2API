@@ -50,12 +50,12 @@ func (s *Server) canaryModel() string {
 	catalog := s.catalog()
 	def := s.defaultModelID()
 	for _, m := range catalog {
-		if m.ID == def && m.Free() {
+		if m.ID == def && m.Free() && !s.modelAvail.unavailable(m.ID) {
 			return m.ID
 		}
 	}
 	for _, m := range catalog {
-		if m.Free() {
+		if m.Free() && !s.modelAvail.unavailable(m.ID) {
 			return m.ID
 		}
 	}
@@ -86,6 +86,13 @@ func (s *Server) Canary(ctx context.Context) error {
 	defer cancel()
 	resp, acct, err := s.openModel(ctx, deepai.PathChat, body, "", "", "", false, false)
 	if err != nil {
+		// 上游明确说模型不可用：记成能力事实，下一轮 canaryModel 会跳过它，
+		// 默认模型也会随之降级（见 modelhealth.go）。
+		if msg, isModel := asModelUnavailable(err); isModel {
+			s.modelAvail.noteFail(model, time.Now(), msg)
+			s.noteCanary(model, err)
+			return err
+		}
 		// 全池并发满 / 池里没有可调度号：是容量或配置问题，不是上游变更，
 		// 不刷新结论（否则高峰期每小时都会报一次假失败）。
 		var he *deepai.HTTPError
@@ -121,6 +128,7 @@ func (s *Server) Canary(ctx context.Context) error {
 		s.noteCanary(model, errors.New("上游响应没有 choices"))
 		return errors.New("上游响应没有 choices")
 	}
+	s.modelAvail.noteOK(model)
 	s.noteCanary(model, nil)
 	return nil
 }

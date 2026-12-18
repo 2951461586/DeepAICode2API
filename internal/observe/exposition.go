@@ -72,6 +72,18 @@ func (m *Metrics) WritePrometheus(w io.Writer, extra PromExtra) {
 		[2]string{"gateway_log_requests_total", itoa64(extra.LogRequests)})
 	gauge("gateway_log_failed_total", "失败请求累计条数（stats 口径）",
 		[2]string{"gateway_log_failed_total", itoa64(extra.LogFailed)})
+	// outcome 计数与 stats 同源（recordOutcome 一处写入）：两次快照的增量必须与
+	// Δstats.TotalRequests / Δstats.FailedRequests 逐项相等，否则测量坏了。
+	out := m.Outcomes()
+	ok := out.Total - out.Failed - out.ClientGone
+	if ok < 0 {
+		ok = 0
+	}
+	counter("gateway_outcomes_total", "推理请求结果（与日志/统计同源，可对账）",
+		[2]string{`gateway_outcomes_total{class="ok"}`, itoa64(ok)},
+		[2]string{`gateway_outcomes_total{class="failed"}`, itoa64(out.Failed)},
+		[2]string{`gateway_outcomes_total{class="client_gone"}`, itoa64(out.ClientGone)},
+	)
 	gauge("gateway_keys", "有效 API 密钥数量",
 		[2]string{"gateway_keys", itoa64(int64(extra.Keys))})
 	// 上游车道：与 gateway_lane 对比即可发现协议漂移（上游 > 网关 = 该升级了）。
@@ -132,6 +144,14 @@ func (m *Metrics) WritePrometheus(w io.Writer, extra PromExtra) {
 	_, _ = io.WriteString(w, b.String())
 }
 
+// labelBrace 把 appendHistogram 的 "k=v," 前缀转成 "{k=v}"；无标签时为空串。
+func labelBrace(label string) string {
+	if label == "" {
+		return ""
+	}
+	return "{" + strings.TrimSuffix(label, ",") + "}"
+}
+
 // appendHistogram 输出一个 Prometheus 直方图（含 +Inf 桶与 sum/count）。
 //
 // labelName 为空表示无标签；否则按 labelName="labelValue" 输出。
@@ -150,6 +170,8 @@ func appendHistogram(b *strings.Builder, name, help, labelName, labelValue strin
 	}
 	cum += v.Counts[len(v.Bounds)]
 	fmt.Fprintf(b, "%s_bucket{%sle=\"+Inf\"} %d\n", name, label, cum)
-	fmt.Fprintf(b, "%s_sum %s\n", name, ftoa(v.Sum))
-	fmt.Fprintf(b, "%s_count %d\n", name, v.Total)
+	// sum / count 也必须带同一组标签：此前它们漏了 label，导致按端点直方图与
+	// 全局 gauge 打印出同名不同值的时间序列（Prometheus 视为重复样本直接报错）。
+	fmt.Fprintf(b, "%s_sum%s %s\n", name, labelBrace(label), ftoa(v.Sum))
+	fmt.Fprintf(b, "%s_count%s %d\n", name, labelBrace(label), v.Total)
 }

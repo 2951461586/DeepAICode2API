@@ -90,13 +90,24 @@ func (s *Server) defaultModelID() string {
 	if def == "" && len(catalog) > 0 {
 		def = catalog[0].ID
 	}
-	if settings.FallbackModel == "" {
+	if settings.FallbackModel != "" {
+		if m, ok := registry.Find(catalog, settings.FallbackModel); ok {
+			def = m.ID
+		} else {
+			def = settings.FallbackModel
+		}
+	}
+	if def == "" || !s.modelAvail.unavailable(def) {
 		return def
 	}
-	if m, ok := registry.Find(catalog, settings.FallbackModel); ok {
-		return m.ID
+	// 默认模型被上游明确判不可用（2026-12-18 线上 24 次 model_not_found）：
+	// 退到目录里第一个可用的免费模型 —— 事实驱动的自动降级，无需改配置。
+	for _, m := range catalog {
+		if m.ID != def && m.Free() && !s.modelAvail.unavailable(m.ID) {
+			return m.ID
+		}
 	}
-	return settings.FallbackModel
+	return def
 }
 
 // unknownModelMessage 生成严格模式下的可执行错误信息。

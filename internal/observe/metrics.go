@@ -156,6 +156,12 @@ type Metrics struct {
 	statefulItemRef atomic.Int64
 	statefulReject  atomic.Int64
 
+	// outcome* 是「推理请求结果」计数器：与 Store.Stats 同源（都在
+	// recordOutcome 一处写入），用于跨 run 对账（Σoutcome == Δstats == Δ日志）。
+	outcomeTotal  atomic.Int64
+	outcomeFailed atomic.Int64
+	outcomeGone   atomic.Int64
+
 	extra *extraMetrics
 }
 
@@ -249,6 +255,36 @@ func (m *Metrics) ObserveAdmissionWait(d time.Duration) {
 	x.mu.Lock()
 	x.admissionDur.observe(d.Seconds())
 	x.mu.Unlock()
+}
+
+// ObserveOutcome 记录一次「产生请求日志的推理请求」的结果。
+//
+// 不变量：failed / clientGone 的判定必须由调用方从 store.OutcomeFailed 同一
+// 口径得出，这样 Σoutcome 才能与 Store.Stats / 日志窗口精确对账。
+func (m *Metrics) ObserveOutcome(failed, clientGone bool) {
+	m.outcomeTotal.Add(1)
+	if failed {
+		m.outcomeFailed.Add(1)
+	}
+	if clientGone {
+		m.outcomeGone.Add(1)
+	}
+}
+
+// OutcomeTotals 是 outcome 计数器的快照（对账 / 控制台用）。
+type OutcomeTotals struct {
+	Total      int64
+	Failed     int64
+	ClientGone int64
+}
+
+// Outcomes 返回 outcome 计数器快照。
+func (m *Metrics) Outcomes() OutcomeTotals {
+	return OutcomeTotals{
+		Total:      m.outcomeTotal.Load(),
+		Failed:     m.outcomeFailed.Load(),
+		ClientGone: m.outcomeGone.Load(),
+	}
 }
 
 // AddFallback 记录一次「请求体形状被拒 → 补形状重试」。
