@@ -693,3 +693,70 @@ DeepSeek 托管 harness 因此可动态吃目录里带 `harness` 的模型（不
 `scripts/models-diff.py` 改按 `catalog_context_window` 比对（v0.3.9 起 `context_window` 是网关裁剪后的 40000）；
 上游实测 9 / 10 放行、11 返 426；线上导出 33 条四列零漂移（无模型增减），`docs/models.md` 刷新导出日期。
 测试跟口径（`client_test.go` 车道断言 10、`lane_test.go` 下一档改 11、`protocol_fixes_test.go` 漂移改 11）。
+
+## 133. 2026-12-18 线上深度扫描后的七项优化 + 上游目录大改（v0.3.11）
+
+**扫描口径**：线上 `/admin/api/logs` 尾部 5881 条（2026-12-18 01:17–07:55 UTC，6h38m）+
+`/metrics` + `/healthz` + `/admin/api/{accounts,stats,settings}`。
+
+**发现的三个失血点**：
+- 400 body-cap 拒绝 392 条（6.7%）：全部 >196608 字节（最小 196643、p50 363,697、最大 3.85 MB），
+  其中 **93 条（24%）** 是同一请求体的重复重试 —— 因为错误信封的 `error.code` 是数字 400，
+  OpenAI 兼容客户端不认，只能盲重试；`Codex Desktop` 101 次请求 1% 成功、
+  `deepseek-harness rc.3` 43%、`opencode cli` 79%。
+- 5xx 377 条（6.4%）：其中 **251 条 `上游响应空闲超时（2m0s 无数据）`**、121 条 `unexpected EOF`、
+  4 条 600s `context deadline`、3 条上游 h2 `INTERNAL_ERROR`；**deepseek-v4.1-flash 占 357/379（94%）**。
+  单客户端 `muse-jarvisai-client/1.0` 262 次请求仅 7% 成功（241 次 502，全是 `/v1/responses` + 单条短消息）。
+  该模型成功请求 p99 = **118.5s**，紧贴 120s 阈值 —— 流式首字节误用了 `stream_idle_sec`。
+- 缓存/出口：切号后前缀缓存命中 71% → 45%（140/1656 次轮次切号，29% 的 affinity 跨过账号）；
+  出口 `8001` 5xx 4.0% vs `8004` 1.8%（主要来自 `lilimingming2233` 5.2%）。
+
+**改动（v0.3.11）**：
+1. **标准错误码**（`internal/httpx/response.go` `WriteErrCode`、`bodycap.go`、`upstream.go`、
+   `anthropic.go` `writeAnthropicErrCode`）：三套协议的 body-cap 400 都带
+   `error.code = "context_length_exceeded"`，让客户端触发自带压缩而不是盲重试；
+   HTTP 400 与文案不变。
+2. **流式首字节预算与帧间空闲拆开**（`upstream.go holdResponseBody`）：首字节统一用
+   `first_byte_sec`（默认 300s，原只对非流式生效），拿到首字节后仍按 `stream_idle_sec`（120s）
+   判帧间空闲；`idle.go` 注释同步。
+4. **output_len 计入工具调用**（`request.go chatToolCallsLen`、`responses.go` `function_call`
+   / `function_call_arguments.delta`、`anthropic.go` 流式 `ToolCall`、`gateway.AnthropicTextLen`
+   `tool_use`）：此前 29% 的 200 记录 `output_len=0`（其中 1454/1470 条 `tokens_out>0`）。
+5. **粘性号 409 先等再同号重试**（`upstream.go` `actWaitCapacity` + `stickyBusyWait=2s`）：
+   绑定号返回 `session_busy` 时等 ≤2s 同号重试一次（每号每轮一次），失败再换号，
+   避免一次换号丢掉整个前缀缓存。
+6. **`assign-proxy` 支持指定目标出口**（`admin_actions.go`：`"proxy":"http://…"`，必须在池内）：
+   线上把 `lilimingming2233`（`f784dc3dae39ba98`）从 8001 挪到 8004，池分布 2/3/3/4。
+7. **运维项**：`/admin/api/version` 遇 api.github.com 403/429 退回 github.com
+   `releases/latest` 302 取 tag（`updateMirrorURL`），失败结果只缓存 60s（原 6h）；
+   `body_near_cap` WARN 限频 30s（`nearCapAllowed`，字段仍逐条记）；线上设置
+   `log_keep` 500→3000、`request_timeout_sec` 600→300（6.6h 内成功请求最长 195.6s，
+   4 条 504 全部落在 600s）。
+8. **文档同步**：`docs/models.md` 按 12-18 线上导出刷新；README 示例改用免费默认模型。
+
+**同轮上游目录大改（重启后刷新自动发现，12-18）**：
+- 33 → **35 条**：新增 `beam-contributor`、`nemotron-3.5-lightning-free`（新 `default`，
+  免费，纯文本，max_tokens 65000）、`subq-savant-1.4`；下线 `deepseek-v4.1-flash-1214`。
+- **免费从 11 个缩到 4 个**（`beam-contributor` / `glyph-cluster` / `nemotron-3.5-lightning-free`
+  / `subq-savant-1.4`）；`deepseek-v4.1-flash` / `glm-5.3-flash` / `muse-ember` / `qwen-4-35b-a3b`
+  → 0.1 Theos，`gpt-6-luna` / `inkling-2-mini` / `mimo-2.6-flash` / `minimax-m3.1-flash` → 0.2，
+  `claude-haiku-5-5` / `deepai-cyber` → 0.3；`muse-ember` 标称上下文 1,048,576 → 320,000。
+- 网关不用改代码：`requireQuota` 按 `theosPerRequest > 0` 自动把原免费模型当付费选号
+  （负余额的 2 个号自动被排除）。代码内 `DefaultModel` 兜底与 13 个内置别名仍指
+  `glm-5.3-flash`（现为 0.1 Theos），已在 `docs/models.md` 注明。
+
+**上线与验证**：commit `407a9bc` → tag `v0.3.11` → image.yml → `altr docker set`
+→ `/healthz` `version=v0.3.11 / ready=12 / degraded=0 / canary_ok=true / models=35 /
+default_model=nemotron-3.5-lightning-free / lane 10 / drift 0`；三套路由 curl 实测 400 均带
+`context_length_exceeded`；`/admin/api/version` 恢复返回（回退路径生效）；`go test ./...` 全绿。
+
+**压测**（线上 `scripts/ab-load.mjs`，`MODEL=glm-5.3-flash` 非流式 `max_tokens=16`；
+注意该模型此刻已转 0.1 Theos）：
+
+| CONC | TOTAL | 200 | 429/5xx | p50 | p95 | p99 | 墙钟 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 16 | 16 | 0 | 2.73s | 4.16s | 4.16s | 6.7s |
+| 12 | 24 | 24 | 0 | 2.85s | 3.07s | 3.08s | 6.0s |
+| 16 | 32 | 32 | 0 | 3.35s | 6.36s | 6.53s | 10.6s |
+
+压测后 `/healthz` 仍 `status=ok / ready=12 / degraded=0 / canary_ok=true`。
