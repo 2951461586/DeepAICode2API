@@ -8,6 +8,7 @@
 package pool
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -61,19 +62,95 @@ func (s *Scheduler) PickFiltered(accounts []*model.Account, group string, skip f
 // 于是负余额账号仍会被选中，每个请求白撞一次上游 403 theos_exhausted，
 // 然后靠 403 返回的 QuotaUntil 在分钟内避开（2026-11-25 线上体检）。
 func (s *Scheduler) PickFilteredFor(accounts []*model.Account, group string, skip func(*model.Account) bool, requireQuota bool) *model.Account {
-	group = strings.TrimSpace(group)
-	eligible := func(a *model.Account) bool {
-		return s.Eligible(a, group) && (skip == nil || !skip(a))
-	}
-	if a := s.pick(accounts, eligible, true); a != nil {
-		return a
-	}
-	if requireQuota {
-		// 池里可能有额度未知的账号（HasQuota 对未知一律放行），所以这里为空
-		// 确实意味着「所有可调度账号的额度都已确认非正」。
+	order := PlanOrder(accounts, strings.TrimSpace(group), "", skip, requireQuota, int(s.rotate.Load()))
+	if len(order) == 0 {
 		return nil
 	}
-	return s.pick(accounts, eligible, false)
+	chosen := order[0].Account
+	// 游标推进到选中账号的下一个位置（与历史行为一致：选到谁，下次从它的下一位开始）。
+	for i, a := range accounts {
+		if a == chosen {
+			s.rotate.Store(int64((i + 1) % len(accounts)))
+			break
+		}
+	}
+	return chosen
+}
+
+// PlanReason 说明某个账号为什么被排进候选计划（可解释、可回放）。
+type PlanReason string
+
+const (
+	// PlanReasonPreferred：调用方指定的首选账号（会话粘性 / 同号重试）。
+	PlanReasonPreferred PlanReason = "preferred"
+	// PlanReasonQuota：常规档——余额未确认非正（付费模型只接受这一档）。
+	PlanReasonQuota PlanReason = "quota"
+	// PlanReasonFallback：兜底档——余额为 0/负，只有免费模型（requireQuota=false）才会排到。
+	PlanReasonFallback PlanReason = "fallback"
+)
+
+// Candidate 是选号计划里的一项：候选账号 + 进入该位置的理由。
+type Candidate struct {
+	Account *model.Account
+	Reason  PlanReason
+}
+
+// PlanOrder 是**纯函数**选号计划：给定同一份账号快照与输入，输出稳定、可解释、
+// 可离线回放（不读写游标、不碰在途槽位）。规则与历史 PickFilteredFor 逐条等价：
+//
+//  1. skip 与 eligible（启用 / 未 blocked / 额度未到期 / 分组匹配）先过滤；
+//  2. prefer 命中且可调度、额度允许 → 排在第一个（Reason=preferred）；
+//  3. 再排 HasQuota 为真的账号（Reason=quota）：按 Failures 升序，
+//     同失败数按「从 cursor 起的轮询顺序」保持稳定；
+//  4. requireQuota=false 时，把剩余（零/负余额）账号接在后面（Reason=fallback），
+//     同样按上述规则排序；requireQuota=true 时没有兜底档（付费硬约束）。
+//
+// 在途槽位（Busy）由调用方通过 skip 传入：规划与占用分离，才能单测与回放。
+func PlanOrder(accounts []*model.Account, group, prefer string, skip func(*model.Account) bool, requireQuota bool, cursor int) []Candidate {
+	n := len(accounts)
+	if n == 0 {
+		return nil
+	}
+	cursor %= n
+	if cursor < 0 {
+		cursor = 0
+	}
+	var zero Scheduler // Eligible 不使用接收者状态
+	ok := func(a *model.Account) bool {
+		return a != nil && zero.Eligible(a, group) && (skip == nil || !skip(a))
+	}
+	seen := make(map[*model.Account]bool, n)
+	out := make([]Candidate, 0, n)
+	if prefer != "" {
+		for _, a := range accounts {
+			if ok(a) && a.ID == prefer && (!requireQuota || HasQuota(a)) {
+				out = append(out, Candidate{Account: a, Reason: PlanReasonPreferred})
+				seen[a] = true
+				break
+			}
+		}
+	}
+	addPass := func(needQuota bool, reason PlanReason) {
+		start := len(out)
+		for i := 0; i < n; i++ {
+			a := accounts[(cursor+i)%n]
+			if seen[a] || !ok(a) {
+				continue
+			}
+			if needQuota && !HasQuota(a) {
+				continue
+			}
+			out = append(out, Candidate{Account: a, Reason: reason})
+			seen[a] = true
+		}
+		sub := out[start:]
+		sort.SliceStable(sub, func(i, j int) bool { return sub[i].Account.Failures < sub[j].Account.Failures })
+	}
+	addPass(true, PlanReasonQuota)
+	if !requireQuota {
+		addPass(false, PlanReasonFallback)
+	}
+	return out
 }
 
 // Eligible 报告账号在指定分组下是否可被调度（启用 / 未拦截 / 额度未用尽 / 分组匹配）。
@@ -129,44 +206,6 @@ func (s *Scheduler) HasEligibleFor(accounts []*model.Account, group string, requ
 		return true
 	}
 	return false
-}
-
-// pick 在 eligible 里按「失败最少 + 轮询」选一个账号。
-//
-// needQuota 为 true 时跳过已知额度为 0 的账号。
-func (s *Scheduler) pick(accounts []*model.Account, eligible func(*model.Account) bool, needQuota bool) *model.Account {
-	n := len(accounts)
-	if n == 0 {
-		return nil
-	}
-	rot := int(s.rotate.Load())
-	if rot < 0 || rot >= n {
-		rot = 0
-	}
-	var best *model.Account
-	bestIdx := -1
-	for i := 0; i < n; i++ {
-		idx := (rot + i) % n
-		a := accounts[idx]
-		if !eligible(a) {
-			continue
-		}
-		if needQuota && !HasQuota(a) {
-			continue
-		}
-		if best == nil || a.Failures < best.Failures {
-			best = a
-			bestIdx = idx
-		}
-		if a.Failures == 0 {
-			s.rotate.Store(int64((idx + 1) % n))
-			return a
-		}
-	}
-	if bestIdx >= 0 {
-		s.rotate.Store(int64((bestIdx + 1) % n))
-	}
-	return best
 }
 
 // HasQuota 报告账号是否可能还有可用额度。

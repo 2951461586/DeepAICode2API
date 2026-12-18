@@ -255,3 +255,47 @@ func TestHasQuotaNegativeBalance(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanOrderExplainsReasons 固化纯函数规划器的顺序与理由（可解释、可回放）。
+func TestPlanOrderExplainsReasons(t *testing.T) {
+	now := time.Now().Unix()
+	preferred, highFail, lowFail, zero, blocked, skipped := acct("preferred", ""),
+		acct("highfail", ""), acct("lowfail", ""), acct("zero", ""), acct("blocked", ""), acct("skipped", "")
+	preferred.Failures = 2
+	highFail.Failures = 3
+	lowFail.Failures = 1
+	for _, a := range []*model.Account{preferred, highFail, lowFail} {
+		a.Theos = &model.Allowance{Enabled: true, Balance: "5", CheckedAt: now}
+	}
+	zero.Theos = &model.Allowance{Enabled: true, Balance: "0", CheckedAt: now}
+	blocked.Status = model.StatusBlocked
+	accounts := []*model.Account{highFail, preferred, lowFail, zero, blocked, skipped}
+	skip := func(a *model.Account) bool { return a.ID == "skipped" }
+
+	// 免费模型（requireQuota=false）：preferred → 有额度档按失败数排序 → 零额度档兜底。
+	plan := PlanOrder(accounts, "", "preferred", skip, false, 0)
+	got := make([]string, 0, len(plan))
+	for _, c := range plan {
+		got = append(got, string(c.Reason)+":"+c.Account.ID)
+	}
+	want := []string{"preferred:preferred", "quota:lowfail", "quota:highfail", "fallback:zero"}
+	if len(got) != len(want) {
+		t.Fatalf("计划 = %v，期望 %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("计划第 %d 项 = %q，期望 %q（完整 %v）", i, got[i], want[i], got)
+		}
+	}
+
+	// 付费模型（requireQuota=true）：没有 fallback 档，零余额账号不进计划。
+	plan = PlanOrder(accounts, "", "", skip, true, 1)
+	for _, c := range plan {
+		if c.Reason == PlanReasonFallback || c.Account.ID == "zero" {
+			t.Fatalf("付费模型不应包含零余额兜底: %v", c.Account.ID)
+		}
+	}
+	if len(plan) != 3 {
+		t.Fatalf("付费计划应有 3 个有额度账号，实际 %d", len(plan))
+	}
+}
