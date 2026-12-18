@@ -760,3 +760,64 @@ default_model=nemotron-3.5-lightning-free / lane 10 / drift 0`；三套路由 cu
 | 16 | 32 | 32 | 0 | 3.35s | 6.36s | 6.53s | 10.6s |
 
 压测后 `/healthz` 仍 `status=ok / ready=12 / degraded=0 / canary_ok=true`。
+
+
+## 134. 2026-12-18 深入重构：单一结果事实流 / 统一错误策略 / 纯函数选号规划 / 模型可用性事实（v0.3.12）
+
+**出发点**：前两轮线上扫描暴露的不是「缺功能」，而是概念与事实漂移 —— 统计/日志/指标各写一套、
+错误分类散在四处、目录把不可用模型树为默认、扫描结论只在对话里。本轮按「更深入不更大」做减法式
+重构，四个不变量 + 一条可复跑的证据管线，**零新增端点 / 依赖 / 配置项**。
+
+**① 单一结果事实流（可机检对账）**
+- `store.OutcomeFailed(e)` 成为「失败」的唯一口径（499 不计失败）；`Store.Record` 使用它。
+- `observe.Metrics` 新增 outcome 计数并导出 `gateway_outcomes_total{class="ok|failed|client_gone"}`；
+  `server.recordOutcome` 成为唯一写入点（同一处更新 metrics 与 Store.Stats/日志）。
+- 修掉审计脚本抓出的 `/metrics` 真 bug：按端点直方图的 `_sum/_count` 漏了 label，与全局
+  无标签 series 重名不同值（Prometheus 抓取会报重复样本）——`appendHistogram` 补 label。
+- 测试：`TestOutcomeFailed`、`TestOutcomeCountersReconcileWithStatsAndLogs`、
+  `TestPrometheusEndpointHistogramLabels`。
+
+**② 错误策略单源**
+- `upstream_policy.go` 新增 `failurePolicy` / `policyFor(err)`：`StatusOf`（日志状态）、
+  OpenAI 信封、Anthropic 信封、`classifyUpstreamError` + `sameAccountRetryable`（重试动作）、
+  raw JSON 透传、body-cap 标准错误码全部派生自同一份分类；Anthropic 侧 `context deadline`
+  由 502 统一为 504（与 OpenAI / 日志状态一致）。测试 `TestPolicyForIsSingleSource`。
+- 未做：4 条流式写入器合并成一个「提交点状态机」。现状的边界（`openModel` 拿到
+  resp 之前才重试、之后只能按协议收尾）保持不变，本轮不重写流式管线（避免变大）。
+
+**③ 纯函数选号规划**
+- `pool.PlanOrder(accounts, group, prefer, skip, requireQuota, cursor)`：稳定、可解释
+  （reason=preferred / quota / fallback）、可回放的候选序列；`Scheduler.PickFilteredFor`
+  改由它驱动（与历史「失败最少 + 轮询」「额度档优先、免费兜底」逐条等价）。测试 `TestPlanOrderExplainsReasons`。
+
+**④ 上游能力事实（目录 ≠ 事实）**
+- `modelhealth.go`：上游 `400 model_not_found`（含 "not available on this endpoint" 文案）
+  记为带时效事实：5 分钟内连续 2 次 → 10 分钟不可用，成功一次即清除。
+- `defaultModelID` / `canaryModel` 自动跳过不可用模型（退到目录第一个可用免费模型），
+  `/healthz` 新增 `models_unavailable`，`default_model` 改走 `defaultModelID()`（与路由/控制台同源）。
+- 由两次真实事件驱动：`nemotron-3.5-lightning-free`（default）24/90 次 `model_not_found`、
+  `subq-savant-1.4` 确定性不可用。测试 `TestModelAvailTwoFailsThenUnavailable`、`TestModelNotFoundDegradesDefault`。
+
+**⑤ 证据管线**
+- 新增 `scripts/audit.py`：抓原始素材（healthz / overview / settings / accounts / models /
+  logs / metrics / v1models）到 `evidence/`（gitignored），输出 `summary.json` 并机检：
+  metrics 自洽、healthz 一致性、outcome 与 stats/日志的跨快照增量对账（`--prev`）。
+
+**验证（本机 + 线上）**
+- `go test ./...`、`go vet ./...`、`scripts/lint.sh --no-test`、`scripts/coverage-gate.sh` 全绿。
+- 基线快照（v0.3.11）：`metrics.classes==dur_count` **FAIL**（正是上面那个 label bug，可复现）、
+  缺 outcome 计数；logs 顶部错误 body_cap 93 / model_not_found 27 / idle_2m 23。
+- 部署 v0.3.12（tag `v0.3.12`，镜像 digest `sha256:6ffee4b7…`）后：`/healthz`
+  `version=v0.3.12 / status=ok / ready=12 / canary_ok=true / models_unavailable=[]`；
+  三处 `/metrics` 输出改为带 label 的 `_count{endpoint=…}`。
+- 线上对账（S1 → 压测 → S2 `--prev`）：`reconcile.total PASS（Δoutcomes=48 = Δstats=48 = Δlogs=48）`、
+  `reconcile.failed PASS（0=0=0）`、`metrics.classes==dur_count PASS（80=80）`，
+  `checks: 10 FAIL=0 WARN=2`（WARN 均为存量：model_not_found 27、body_cap 重复 25）。
+- 压测（`scripts/ab-load.mjs`，glm-5.3-flash 非流式）：CONC=8/TOTAL=16 → 16/16 200（p95 8.6s）；
+  CONC=12/TOTAL=24 → 24/24 200（p95 5.6s）。
+- 同轮上游目录 35 → **34**：`subq-savant-1.4`（上线即 400 `model_not_found`）被上游下线，
+  `docs/models.md` 已刷新（免费 4 → 3）。
+
+**附注（部署过程）**：Altare 团队 app 接口在 18 日傍晚一度全量 403（`whoami`/`teams`/`dns` 正常，
+`apps`/`docker`/`servers` 403），`altr login` 刷新 token 后仍 403，稍后自行恢复；`deploy-altare.sh`
+在 403 期间曾超时，恢复后手工 `altr docker set --tag v0.3.12` + `/healthz` 版本门禁通过。

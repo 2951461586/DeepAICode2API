@@ -10,7 +10,6 @@
 模型目录**完全由上游下发**：网关只做缓存与别名，上游新增或下线模型都无需改代码。
 下表是 **2026-12-18** 从线上 `/v1/models` 导出的实时目录（35 个：4 免费 / 31 付费，
 `default` 为 `nemotron-3.5-lightning-free`；当日上游把大多数原本免费的模型改成 0.1–0.3 Theos 计费，
-并新增 `beam-contributor` / `nemotron-3.5-lightning-free` / `subq-savant-1.4`、下线 `deepseek-v4.1-flash-1214`）。核对方式：`python3 scripts/models-diff.py <导出.json> docs/models.md`；
 历次目录变更（31→32→33→35、改名、改价、下线）见 [changes.md](changes.md) 条目 118–133。
 
 > v0.3.9 起 `/v1/models` 的 `context_window` 是网关裁剪后的可用值（40000），上游标称另放
@@ -28,7 +27,6 @@
 | `beam-contributor` | Beam Contributor | 320,000 | 131,072 | **0** | 免费，纯文本（2026-12-18 新增） |
 | `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；实测上限 **256k**（260k 完整、320k 硬拒绝） |
 | `nemotron-3.5-lightning-free` | Nemotron 3.5 Lightning Free | 320,000 | 65,000 | **0** | 免费，纯文本，**当前默认模型**（2026-12-18 新增） |
-| `subq-savant-1.4` | SubQ Savant 1.4 | 320,000 | 131,072 | **0** | 免费（2026-12-18 新增） |
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1214 | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos；上游下拉是 `DeepSeek V4.1 Flash 1214`） |
 | `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos）；实测 320k 完整（见 [api.md](api.md) 上下文契约） |
 | `muse-ember` | Muse Ember 1.1 | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos；标称上下文同日从 1,048,576 改回 320,000） |
@@ -70,7 +68,6 @@
   是 256,000**（0.3.41 起的线上目录）。`muse-ember` 曾在 2026-12-09 标称到 1,048,576，
   但 2026-12-18 复核时上游已改回 320,000（网关本按 320k 处理，无行为变化）。
   **2026-12-18 起计费面大幅调整**：免费模型从 11 个缩到 **4** 个（`beam-contributor` /
-  `glyph-cluster` / `nemotron-3.5-lightning-free` / `subq-savant-1.4`），`glm-5.3-flash` /
   `deepseek-v4.1-flash` / `muse-ember` / `qwen-4-35b-a3b` 等改为 0.1–0.3 Theos/次；
   网关 `requireQuota` 按 `theosPerRequest > 0` 自动把它们当付费模型选号。
   **2026-11-19 复测：车道 5 / 6 / 7 拿到的目录完全一致**（当时 27 个模型零差异），

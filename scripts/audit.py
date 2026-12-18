@@ -220,7 +220,7 @@ def main():
         try:
             with open(fn, encoding="utf-8") as f:
                 return json.load(f)
-        except Exception:
+        except (OSError, ValueError):
             return None
 
     health = load("healthz") or {}
@@ -248,7 +248,7 @@ def main():
         else:
             lvl = "WARN" if int(health.get("canary_age_sec", 0) or 0) == 0 else "FAIL"
             check("health.canary_ok", lvl, f"age={health.get('canary_age_sec')}s err={health.get('canary_error')}")
-        if "models_unavailable" in health and health["models_unavailable"]:
+        if health.get("models_unavailable"):
             check("health.models_unavailable", "WARN", ",".join(health["models_unavailable"]))
     else:
         check("healthz", "FAIL", "抓不到 /healthz")
@@ -279,7 +279,7 @@ def main():
         try:
             with open(os.path.join(args.prev, "summary.json"), encoding="utf-8") as f:
                 prev = json.load(f)
-        except Exception as e:
+        except (OSError, ValueError) as e:
             check("reconcile.prev", "FAIL", f"读不了上一次快照: {e}")
             prev = None
         if prev:
@@ -303,7 +303,9 @@ def main():
                 d_stats_tot = stats.get("total_requests", 0) - ps.get("total_requests", 0)
                 d_stats_fail = stats.get("failed_requests", 0) - ps.get("failed_requests", 0)
                 ls = log_summary(logs, since=prev_ts)
-                covered = bool(logs) and ls["since"] and ls["since"] <= prev_ts + 5 and len(logs) < 2000
+                oldest = min((e.get("time", 0) for e in logs), default=0)
+                # 拉回来的日志窗口最老一条必须不晚于 prev：才说明 since prev 没被 limit 截断。
+                covered = bool(logs) and oldest > 0 and oldest <= prev_ts
                 fail_logs = 0
                 for e in logs:
                     if e.get("time", 0) < prev_ts:
@@ -319,7 +321,7 @@ def main():
                 eq_tot = d_out_tot == d_stats_tot == ls["n"]
                 eq_fail = d_out_fail == d_stats_fail == fail_logs
                 if not covered:
-                    check("reconcile.window_coverage", "WARN", f"日志只覆盖到 {ls['since']}，晚于 prev={prev_ts}（limit 截断）")
+                    check("reconcile.window_coverage", "WARN", f"日志最老一条 {oldest} 晚于 prev={prev_ts}（limit 截断）")
                 else:
                     check("reconcile.total", "PASS" if eq_tot else "FAIL", f"Δoutcomes={d_out_tot} Δstats={d_stats_tot} Δlogs={ls['n']}")
                     check("reconcile.failed", "PASS" if eq_fail else "FAIL", f"Δoutcomes_failed={d_out_fail} Δstats_failed={d_stats_fail} Δlogs_failed={fail_logs}")
