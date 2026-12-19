@@ -54,11 +54,12 @@ DEEPAI2API_IMAGE=<旧 tag> sh scripts/deploy.sh           # 回滚到指定镜�
 - 容器自带 `healthcheck`（镜像内 `wget /healthz`，30s 一次）与 `mem_limit: 512m`；
   之前没有 healthcheck，进程假死时 `unless-stopped` 永远不会重启（2026-11-22 线上复盘）；
 
-**方式三：VM（systemd）部署 + 清理，一条命令（`scripts/deploy-vm.sh`）**
+**方式三（历史，已停用）：VM（systemd）部署 + 清理，一条命令（`scripts/deploy-vm.sh`）**
 
-线上 `liziai` 是 root + systemd + 单个二进制（不是容器），以前靠手敲
+旧线上 `liziai`（100.102.148.11）曾是 root + systemd + 单个二进制（不是容器），以前靠手敲
 `scp → sha256 → install → restart`，两次人工上线都漏了「旧回滚副本 / 本地 dist 残留」的清理。
-现在这四件事绑在一条命令里：
+该 VM 已在 2026-12-14 迁到 Altare 后停用并清数据（`scripts/deploy-vm.sh` 仅留作历史参考）。
+当时这四件事绑在一条命令里：
 
 ```bash
 sh scripts/deploy-vm.sh v0.2.1            # 用 dist/ 已有产物：scp → sha256 双侧核对 → 备份旧版
@@ -72,9 +73,12 @@ sh scripts/deploy-vm.sh v0.2.1 -n         # 干跑：只打印将要做什么，
   旧进程仍在、或二进制没换成功时也会 200；
 - 门禁失败会打印最近 20 行日志并自动 `install` 回滚副本，再退出 1；
 - 可覆盖：`DEPLOY_HOST` / `BIN_PATH` / `SERVICE` / `HEALTH_URL` / `KEEP_ROLLBACK` / `WAIT`。
-- **出口池自愈**：`scripts/pool-heal.py` 由 `deepaicode2api-poolheal.timer` 每 30 分钟跑一轮
-  （线上 `/root/pool_heal.py` 是它的拷贝）——用网关自身路径判死出口，再 `rotate-exit` / 新建候选 / 挪号；
-  只原子改写 `PROXY_POOL_FILE`（mtime 热重载），不重启服务。目标出口数用 `POOL_TARGET` 调，默认 3。
+- **出口池自愈（历史）**：旧 VM 上曾由 `deepaicode2api-poolheal.timer` 每 30 分钟跑
+  `scripts/pool-heal.py`（`/root/pool_heal.py` 拷贝）——用网关自身路径判死出口，再
+  `rotate-exit` / 新建候选 / 挪号；只原子改写 `PROXY_POOL_FILE`（mtime 热重载），不重启服务。
+  **2026-12-19 复核时该 VM 上的 timer/service 单元已不存在，残留的 `/root/pool_heal.py*`、
+  `/root/__pycache__/pool_heal*.pyc`、`/root/.urkey`、`/root/.sk`、`/root/.skm`、
+  `/root/.pool_topup_fail` 等已清理；现行方案见九·三容器内后台循环。**
   两条实测口径（2026-12-13）：新建候选从 `cl` 开始试（`COUNTRIES[0]` 就是它）；候选按**出口 IP** 判重，
   但**不要用 `curl_ok` 当最终判据**——它用同一把 `/root/.sk`，撞上 `check_in_refused`（账号级节流）
   会把好出口全判死，真正的判据是网关 `admin checkin`。
@@ -160,7 +164,7 @@ altr logs deepaicode2api --since 10m       # 应用日志 + [mihomo] 启动日�
 （默认 1800s）执行一轮；日志以 `[pool-heal]` 前缀输出到 `altr logs`。首次启动若池文件不存在，
 入口脚本会把现有 `PROXY_POOL` 按逗号/换行播种到池文件，然后 `unset PROXY_POOL` 让网关只读
 `PROXY_POOL_FILE`（mtime 热重载，改池不重启）。`POOL_TARGET` 设为目标出口数（当前线上 8）。
-旧 VM 的 `deepaicode2api-poolheal.timer` 不再需要。
+旧 VM 的 `deepaicode2api-poolheal.timer` 不再需要，且旧 VM 侧 timer 单元与池自愈残留文件已清理。
 
 ```bash
 altr docker env set deepaicode2api \

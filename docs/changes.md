@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.15 | 138 | 容器内出口池自愈循环 + `PROXY_POOL_FILE` 热重载（Dockerfile 内置 python3/curl/pool-heal；入口首启播种池文件并 unset `PROXY_POOL`，后台循环每 30 分钟以 app 用户跑 pool-heal，日志 `[pool-heal]`）；线上切 `PROXY_POOL_FILE=/data/deepaicode2api.pool.txt` + `UR_API_KEY`，首轮 8 出口全活；旧 VM timer 残留与项目测试/临时/备份文件清理 |
 | v0.3.14（部署） | 137 | 例行扫描：客户端仍 0.3.60 零漂移；目录 02:03Z 短暂出现「13 免费 / 默认 glm-5.3-flash」变体、02:10Z / 02:18Z 两次拉取又回到「4 免费 / 默认 nemotron」（上游目录摇摆，models.md 不动、写入 limitations）；v0.3.14 真正上线（tag 已指但未拉新镜像，`redeploy` 后 digest `0d147ae`）；body cap 线上 196608 → 192512（188 KB，治 192–194 KB 请求流式 2m 无数据 502）；`audit.py` 7 PASS |
 | v0.3.14 | 136 | PR #17 移植：`theos_exhausted`（QuotaUntil）只拦付费模型 —— `EligibleForQuota` + `PlanOrder` fallback 档忽略 QuotaUntil + `HasEligibleFor` 同口径 + `markResult` 成功不清 QuotaUntil；用线上两个负余额账号（`pwvjkhiq1hwz` / `zupxzenogljb`）真实数据做集成验证：付费避开、免费仍 200 |
 | v0.3.13 | 135 | 续深化：4 条流式写入器合并为**提交点状态机**（首字节前出错回 HTTP 错误信封、之后回协议内 error 事件；SSE 头惰性提交）+ 选号计划 `pool.PlanRoute` 并入 sticky / 同号重试 / 出口冷却（`poolsvc.Route` 唯一执行入口）+ `audit.py` 并发下对账重试收敛；线上 S1/S2 对账 Δ=43 全 PASS |
@@ -91,6 +92,7 @@
 #### 条目 115–144 → [`docs/changes/entries-115-144.md`](changes/entries-115-144.md)
 
 - 137 2026-12-19 例行扫描 + 上游目录摇摆（短暂 13 免费 / 默认 glm-5.3-flash，随后回到 4 免费 / nemotron）+ v0.3.14 上线 + body cap 188 KB
+- 138 2026-12-19 容器内出口池自愈循环 + `PROXY_POOL_FILE` 热重载（v0.3.15）+ 旧 VM/timer 与项目测试/临时/备份文件清理
 - 132 2026-12-16 客户端 0.3.60 同步：车道 9 → 10（白盒复核双包 diff，`LaneVersion` 10 / `AppVersion` 0.3.60，目录 33 条零漂移）（v0.3.10）
 - 130 2026-12-15 例行扫描（客户端 0.3.59 零漂移 / 目录 32→33 / lane_upstream 10 观测 / geonode 代理列表实测 0/500 不可用）
 - 123 2026-12-08 出口池定时自愈（`scripts/pool-heal.py` + 30 分钟 timer，判死走网关路径）+ 0.3.58 本机升级与 recon 补块（无协议变更）

@@ -967,3 +967,40 @@ default_model=nemotron-3.5-lightning-free / lane 10 / drift 0`；三套路由 cu
 **文档**
 - `docs/limitations.md`：模型可用性/目录摇摆说明 + body cap 线上值 192512。
 - `docs/changes.md`：索引表加 v0.3.14（部署）137 + 条目列表。
+
+## 138. 2026-12-19 容器内出口池自愈循环 + PROXY_POOL_FILE 热重载（v0.3.15）+ 旧 VM 清理
+
+**背景**：上一轮把 4 条 UR 新出口加入池（4 Oxylabs + 4 UR），但旧 VM 的 systemd timer 随
+Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改平台 `PROXY_POOL` 环境变量（重启网关）。
+本轮把自愈循环搬进容器，并把池文件做成 mtime 热重载。
+
+**改动**：
+1. `Dockerfile`：最终镜像补 `python3` + `curl`，内置 `/usr/local/bin/pool-heal.py`。
+2. `scripts/docker-entrypoint.sh`：
+   - 设置 `PROXY_POOL_FILE` 时，若池文件不存在/为空则把 `PROXY_POOL` 按逗号/分号/换行播种进去
+     （chown 10001:10001，0600），随后在启动网关前 `unset PROXY_POOL DEEPAI_REGISTER_PROXY_POOL`，
+     让网关的 `LoadProxyPool` 真正读文件；mihomo 端口等待同时读取 env 与池文件。
+   - 新增后台循环（不需要 systemd）：首轮延迟 `POOL_HEAL_INITIAL_DELAY`（默认 120s，线上暂设 60s），
+     之后每 `POOL_HEAL_INTERVAL`（默认 1800s）以 `app` 用户执行 `pool-heal.py`，日志加 `[pool-heal]`
+     前缀输出到 stdout（`altr logs` 可见）；仅在 `PROXY_POOL_FILE` 与 `UR_API_KEY` 均配置时启用。
+3. `scripts/pool-heal.py`：路径/接口改为环境变量可覆盖（`PROXY_POOL_FILE`、`POOL_HEAL_POOLFILE`、
+   `POOL_HEAL_LOCK`、`POOL_HEAL_TOPUP_MARK`、`POOL_HEAL_GW`、`UR_API_KEY`、`POOL_HEAL_LANE` 默认 10）；
+   管理口令优先读进程环境；无 `/root/.sk` 时跳过 `curl_ok` 预筛，最终判活仍走网关 `admin checkin`。
+4. 新增 `internal/server/assignpool_test.go`：验证改 `PROXY_POOL_FILE` 后 `assign-proxy` 热重载出新出口。
+5. 线上配置：`PROXY_POOL_FILE=/data/deepaicode2api.pool.txt`、`UR_API_KEY`、`POOL_TARGET=8`、
+   `POOL_HEAL_INITIAL_DELAY=60`；`PROXY_POOL` 保留作为池文件丢失时的首次播种来源。
+6. 清理：旧 VM `liziai`（100.102.148.11）上 `deepaicode2api-poolheal.timer/service` 已不存在；
+   残留的 `/root/pool_heal.py*`、`/root/__pycache__/pool_heal*.pyc`、`/root/.urkey`、`/root/.sk`、
+   `/root/.skm`、`/root/.pool_topup_fail`、`/root/ur-screen.json` 已删除。项目本地清理 `.env`、
+   `.ruff_cache/`、`scripts/__pycache__/`、`dist/`、`evidence/` 及 `exports/` 下过期的
+   `ur-co-prod.json` / `ur-screen-*.json`（保留部署交接与凭据文件）。
+
+**验证**：
+- `go test ./...`、`scripts/lint.sh` 全绿；`pool-heal.py --selfcheck` 通过。
+- tag `v0.3.15` → image.yml 多架构镜像构建成功；`deploy-altare.sh v0.3.15` 上线，
+  `/healthz.version=v0.3.15`、`ready=13`、`degraded=0`、`blocked=0`、`lane=10`、`canary_ok=true`。
+- 入口日志：`[pool] seeded /data/deepaicode2api.pool.txt from PROXY_POOL`、
+  `[pool-heal] started (file=/data/deepaicode2api.pool.txt interval=1800s)`；
+  `assign-proxy` 空 id 探测 `pool_size=8, in_use=8`。
+- 首轮自愈（约 60s 后）：`池 8 账号 13 出口 8` → 8 条出口全部 `活` → `无需替换`。
+

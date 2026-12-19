@@ -47,7 +47,8 @@
   `PROXY_POOL_FILE` 与 `UR_API_KEY` 都配置时启动后台循环（代替旧 VM 的 systemd timer），
   每 30 分钟判死 / rotate / 增补，只原子改写 `PROXY_POOL_FILE`（mtime 热重载，不重启网关）；
   首次启动可用 `PROXY_POOL` 播种池文件，网关启动前会 unset `PROXY_POOL`；`POOL_TARGET`
-  控制目标出口数（当前线上 8）；
+  控制目标出口数（当前线上 8）；旧 VM 的 systemd timer 与 `/root/pool_heal.py*`、`/root/.urkey`、
+  `/root/.sk`、`/root/.skm` 等残留已于 2026-12-19 清理；
 - **选号计划**（v0.3.12 / v0.3.13）：排序由纯函数 `pool.PlanOrder`（失败数升序 + 游标轮询，
   额度档优先、零余额免费兜底）给出；`pool.PlanRoute` 把「同号重试 > 会话粘性 > 常规轮询
   （先避开冷却出口，全部冷却才兜底）」合成唯一候选表（理由 `retry_same` / `sticky` /
