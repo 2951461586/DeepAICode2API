@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""出口池自愈（systemd timer 每 30 分钟）：清理死出口、补进新出口。
+"""出口池自愈（容器入口后台循环 / 旧 VM systemd timer 每 30 分钟）：清理死出口、补进新出口。
 
 判定与替换的口径（都是踩坑换来的）：
 
@@ -10,7 +10,7 @@
   因为那是出口探测没通过时的兜底直连，不一定是出口坏。
 - 替换顺序：先 rotate-exit（免费、不动池文件）→ 再新建候选（上限 CREATE_TRIES）
   → 都不成，就把这些号挪到现有最闲出口，死出口留到下轮，不影响服务。
-- 改的是 /etc/deepaicode2api.pool.txt（mtime 热重载），不重启、不中断在途请求。
+- 改的是 PROXY_POOL_FILE（容器内 /data/deepaicode2api.pool.txt，mtime 热重载），不重启、不中断在途请求。
 """
 
 import json
@@ -21,15 +21,17 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-ENV = "/etc/deepaicode2api.env"
-POOLFILE = "/etc/deepaicode2api.pool.txt"
-LOCKFILE = "/root/.pool_heal.lock"
-URKEY = "/root/.urkey"
-SK = "/root/.sk"
-SKM = "/root/.skm"
-API = "https://api.bringyour.com"
-GW = "http://127.0.0.1:10087"
-LANE = "9"
+ENV = os.environ.get("DEEPAI2API_ENV_FILE", "/etc/deepaicode2api.env")
+POOLFILE = (os.environ.get("POOL_HEAL_POOLFILE")
+            or os.environ.get("PROXY_POOL_FILE")
+            or "/etc/deepaicode2api.pool.txt")
+LOCKFILE = os.environ.get("POOL_HEAL_LOCK", "/root/.pool_heal.lock")
+URKEY = os.environ.get("POOL_HEAL_URKEY_FILE", "/root/.urkey")
+SK = os.environ.get("POOL_HEAL_SK_FILE", "/root/.sk")
+SKM = os.environ.get("POOL_HEAL_SKM_FILE", "/root/.skm")
+API = os.environ.get("POOL_HEAL_UR_API", "https://api.bringyour.com")
+GW = os.environ.get("POOL_HEAL_GW", "http://127.0.0.1:10087")
+LANE = os.environ.get("POOL_HEAL_LANE", "10")
 POOL_TARGET = int(os.environ.get("POOL_TARGET", "3"))  # 目标出口条数（不够就增补）
 MAX_REPLACE = 2     # 每轮最多处理两条死出口（控住运行时长）
 ROTATE_TRIES = 3    # 每条死出口的 rotate-exit 次数
@@ -77,6 +79,9 @@ def sh(args, timeout):
 
 
 def envval(key):
+    v = (os.environ.get(key) or "").strip()
+    if v:
+        return v
     for line in read_text(ENV).splitlines():
         if line.startswith(key + "="):
             return line.split("=", 1)[1].strip()
@@ -126,8 +131,12 @@ def probe_account(aid):
     return bool(res[0].get("ok")), (res[0].get("err") or "")[:120]
 
 
+def ur_key():
+    return (os.environ.get("UR_API_KEY") or "").strip() or read_text(URKEY).strip()
+
+
 def ur_api(path, body=None, method="POST"):
-    args = ["curl", "-sS", "-m", "60", "-X", method, "-H", "Authorization: Bearer " + read_text(URKEY).strip()]
+    args = ["curl", "-sS", "-m", "60", "-X", method, "-H", "Authorization: Bearer " + ur_key()]
     if body is not None:
         args += ["-H", "Content-Type: application/json", "-d", json.dumps(body)]
     try:
@@ -146,13 +155,18 @@ def ur_clients():
 
 
 def curl_ok(url):
-    """快速预筛（车道 9 两次 200）。只是预筛，最终以网关为准。"""
+    """快速预筛（当前车道两次 200）。只是预筛，最终以网关为准；
+    没有 /root/.sk（容器内）时跳过预筛，交给网关 checkin 判定。"""
+    key = read_text(SK).strip()
+    if not key:
+        return True
+    machine = read_text(SKM).strip()
     for _ in range(2):
         raw = sh(
             [
                 "curl", "-sS", "--connect-timeout", "8", "-m", "30", "-x", url,
-                "-H", "Api-Key: " + read_text(SK).strip(),
-                "-H", "X-DeepAI-Code-Machine: " + read_text(SKM).strip(),
+                "-H", "Api-Key: " + key,
+                "-H", "X-DeepAI-Code-Machine: " + machine,
                 "-H", "X-DeepAI-Code-Theos: " + LANE,
                 "https://api.deepai.org/deepai_code/theos",
             ],
@@ -289,7 +303,7 @@ def try_replace(url, ids):
     return False
 
 
-TOPUP_MARK = "/root/.pool_topup_fail"
+TOPUP_MARK = os.environ.get("POOL_HEAL_TOPUP_MARK", "/root/.pool_topup_fail")
 TOPUP_COOLDOWN = 3 * 3600  # 增补失败后的冷却：新建出口目前整批被上游判 not_available，
                           # 没冷却的话每轮 30 分钟都要建/删 20 条 client
 

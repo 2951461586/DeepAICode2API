@@ -34,6 +34,21 @@ if [ ! -f /data/.seed-mihomo-done ] && [ -n "${MIHOMO_CONFIG_B64:-}" ]; then
 		&& echo "[seed] mihomo config written from MIHOMO_CONFIG_B64"
 fi
 
+# 代理池文件（PROXY_POOL_FILE）热重载：平台变量里只有 PROXY_POOL 时，首次启动把它
+# 播种成池文件；之后自愈循环只改文件，不重启。网关启动前会 unset PROXY_POOL，
+# 否则网关的 LoadProxyPool 会优先读环境变量而忽略文件（见文件末尾）。
+if [ -n "${PROXY_POOL_FILE:-}" ]; then
+	if [ ! -s "$PROXY_POOL_FILE" ] && [ -n "${PROXY_POOL:-}" ]; then
+		mkdir -p "$(dirname "$PROXY_POOL_FILE")" 2>/dev/null || true
+		printf '%s\n' "$PROXY_POOL" | tr ',;' '\n\n' \
+			| sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d' > "$PROXY_POOL_FILE.tmp"
+		chmod 600 "$PROXY_POOL_FILE.tmp"
+		chown 10001:10001 "$PROXY_POOL_FILE.tmp" 2>/dev/null || true
+		mv "$PROXY_POOL_FILE.tmp" "$PROXY_POOL_FILE"
+		echo "[pool] seeded $PROXY_POOL_FILE from PROXY_POOL"
+	fi
+fi
+
 # 住宅出口：/data/mihomo/config.yaml 存在就拉一份 mihomo，池文件里的
 # http://127.0.0.1:1796x 才有落地。没传配置时整段跳过，行为与旧镜像一致。
 # 用循环兜住崩溃：mihomo 死了网关照旧能跑，但会退回直连被上游判 VPN，
@@ -52,7 +67,12 @@ if [ -f /data/mihomo/config.yaml ]; then
 	# 不等的话网关首轮出口预检会失败、退直连，被上游判 VPN 后把号标成 error
 	# （2026-12-14 实测 11/12 个号被标）。用 /proc/net/tcp 而不是 nc -z：
 	# Alpine 的 busybox 不一定带 -z。
-	for p in $(printf '%s' "${PROXY_POOL:-}" | tr ',; ' '\n\n\n' |
+	pool_text="${PROXY_POOL:-}"
+	if [ -n "${PROXY_POOL_FILE:-}" ] && [ -r "$PROXY_POOL_FILE" ]; then
+		pool_text="$pool_text
+$(cat "$PROXY_POOL_FILE")"
+	fi
+	for p in $(printf '%s' "$pool_text" | tr ',; ' '\n\n\n' |
 		sed -n 's#.*127\.0\.0\.1:\([0-9]*\).*#\1#p'); do
 		hex=$(printf '%04X' "$p")
 		i=0
@@ -66,6 +86,30 @@ if [ -f /data/mihomo/config.yaml ]; then
 	# 等完再把 mihomo 自己的日志摊到 stdout：平台的 files API 读不到 /data，
 	# 出口不生效时只能靠这几行判断是订阅没下来还是节点被拒。
 	tail -n 20 /data/mihomo.log 2>/dev/null | sed 's/^/[mihomo] /' || true
+fi
+
+# 出口池自愈：容器没有 systemd，用入口脚本后台循环代替旧 VM 的 timer。
+# 只在配置了 PROXY_POOL_FILE 与 UR_API_KEY 时启用；网关仍由末尾 exec 启动。
+if [ -n "${PROXY_POOL_FILE:-}" ]; then
+	export POOL_HEAL_POOLFILE="$PROXY_POOL_FILE"
+	export POOL_HEAL_LOCK="${POOL_HEAL_LOCK:-/data/.pool_heal.lock}"
+	export POOL_HEAL_TOPUP_MARK="${POOL_HEAL_TOPUP_MARK:-/data/.pool_topup_fail}"
+	if [ -s "$PROXY_POOL_FILE" ] && [ -n "${UR_API_KEY:-}" ]; then
+		(
+			sleep "${POOL_HEAL_INITIAL_DELAY:-120}"
+			while :; do
+				su-exec app:app python3 /usr/local/bin/pool-heal.py 2>&1 | sed 's/^/[pool-heal] /' || true
+				sleep "${POOL_HEAL_INTERVAL:-1800}"
+			done
+		) &
+		echo "[pool-heal] started (file=$PROXY_POOL_FILE interval=${POOL_HEAL_INTERVAL:-1800}s)"
+	elif [ -z "${UR_API_KEY:-}" ]; then
+		echo "[pool-heal] skipped: UR_API_KEY not set"
+	else
+		echo "[pool-heal] skipped: pool file missing/empty: $PROXY_POOL_FILE"
+	fi
+	# 网关 LoadProxyPool 优先读 PROXY_POOL：unset 后才会读 PROXY_POOL_FILE 并从文件热重载。
+	unset PROXY_POOL DEEPAI_REGISTER_PROXY_POOL
 fi
 
 if [ -n "${TS_AUTHKEY:-}" ]; then

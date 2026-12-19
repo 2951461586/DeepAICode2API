@@ -40,7 +40,7 @@ RUN apk add --no-cache curl \
 FROM alpine:3.20
 
 # hadolint ignore=DL3018
-RUN apk add --no-cache ca-certificates tzdata su-exec \
+RUN apk add --no-cache ca-certificates tzdata su-exec python3 curl \
     && adduser -D -u 10001 app \
     && mkdir -p /data /data/tailscale \
     && chown -R 10001:10001 /data
@@ -49,8 +49,9 @@ COPY --from=ts /usr/local/bin/tailscale /usr/local/bin/tailscale
 COPY --from=ts /usr/local/bin/tailscaled /usr/local/bin/tailscaled
 COPY --from=build /out/deepaicode2api /usr/local/bin/deepaicode2api
 COPY --from=mm /usr/local/bin/mihomo /usr/local/bin/mihomo
+COPY scripts/pool-heal.py /usr/local/bin/pool-heal.py
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/pool-heal.py
 
 WORKDIR /app
 

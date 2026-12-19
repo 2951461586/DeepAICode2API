@@ -43,6 +43,11 @@
   （默认只补空值；`"reassign":true` 覆盖、`"clear":true` 回滚；
   可用 `"id"` 或 `"group"` 限定范围；`"proxy":"http://…"` 直接指定池内目标出口，
   用于把单个号从慢出口挪走）；
+- 容器部署（Altare Docker App）的定时自愈：镜像内置 `scripts/pool-heal.py`，入口脚本在
+  `PROXY_POOL_FILE` 与 `UR_API_KEY` 都配置时启动后台循环（代替旧 VM 的 systemd timer），
+  每 30 分钟判死 / rotate / 增补，只原子改写 `PROXY_POOL_FILE`（mtime 热重载，不重启网关）；
+  首次启动可用 `PROXY_POOL` 播种池文件，网关启动前会 unset `PROXY_POOL`；`POOL_TARGET`
+  控制目标出口数（当前线上 8）；
 - **选号计划**（v0.3.12 / v0.3.13）：排序由纯函数 `pool.PlanOrder`（失败数升序 + 游标轮询，
   额度档优先、零余额免费兜底）给出；`pool.PlanRoute` 把「同号重试 > 会话粘性 > 常规轮询
   （先避开冷却出口，全部冷却才兜底）」合成唯一候选表（理由 `retry_same` / `sticky` /

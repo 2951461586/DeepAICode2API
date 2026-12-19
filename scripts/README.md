@@ -24,7 +24,7 @@
 | `deploy-vm.sh` | POSIX `sh` + Tailnet SSH | **已停用**（liziai 真 VM + systemd + 二进制，2026-12-14 切 Altare 后清数据）；留作历史参考 | — |
 | `deploy.sh` | POSIX `sh` + Docker | 单机构建 / 打不可变 tag / 启动容器 / 等待 `/healthz` 就绪；指定 `DEEPAI2API_IMAGE` 可直接回滚到旧镜像 | `sh scripts/deploy.sh v0.1.32` |
 | `deploy-workstation.sh` | POSIX `sh` + Docker | 线上工作站拉取 GHCR 多架构镜像并热切换容器（免二进制拷贝） | `sh scripts/deploy-workstation.sh <tag>` |
-| `pool-heal.py` | Python 3（部署在 VM 上，systemd timer 每 30 分钟） | 出口池自愈：用网关自身路径（单号 checkin）判定死出口 → `rotate-exit` 复活 / 新建候选 / 挪号，改 `PROXY_POOL_FILE` 热重载，不重启服务。VPN 被拒（文案里没错误码）按出口级判死，但全池同时被拒时不动 | `python3 scripts/pool-heal.py`（`POOL_TARGET` 可调目标出口数） |
+| `pool-heal.py` | Python 3 + curl（容器入口后台循环每 30 分钟；旧 VM 的 systemd timer 兼容） | 出口池自愈：用网关自身路径（单号 checkin）判定死出口 → `rotate-exit` 复活 / 新建候选 / 挪号，改 `PROXY_POOL_FILE` 热重载，不重启服务。容器内读取 `DEEPAI2API_ADMIN_PASSWORD`、`UR_API_KEY`、`PROXY_POOL_FILE`（无 `/root/.sk` 时跳过 curl 预筛，交给网关复验）；VPN 被拒（文案里没错误码）按出口级判死，但全池同时被拒时不动 | `python3 scripts/pool-heal.py`（`POOL_TARGET` 可调目标出口数） |
 
 ---
 

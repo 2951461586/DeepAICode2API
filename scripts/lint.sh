@@ -40,6 +40,7 @@ if command -v python3 >/dev/null 2>&1; then
 else
 	echo "未安装 python3，跳过运维脚本检查"
 fi
+sh -n scripts/docker-entrypoint.sh
 
 # 前端是零构建的 ES module：没有打包器帮忙做语法校验，这里用 node 的
 # module 解析器逐文件过一遍。`--input-type=module` 是必须的：不带它时

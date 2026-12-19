@@ -33,8 +33,10 @@
 | `DEEPAI_PROOF` | `X-DeepAI-Code-Proof` 的生成方式：`off`（默认）/ `random`（协议面对齐，32 位随机 hex）/ `helper`（调真 helper 产出真实自证） |
 | `DEEPAI_PROOF_HELPER` | `helper` 模式的二进制绝对路径（桌面端自带 `t3-resource-monitor`，缺失/超时/输出不合规时省略该头） |
 | `DEEPAI2API_ADMIN_PASSWORD` | 管理密码（控制台 / 管理接口） |
-| `PROXY_POOL` | 推理代理池（逗号或换行分隔完整 URL；入池时按账号轮询分配；兼容旧别名 `DEEPAI_REGISTER_PROXY_POOL`） |
-| `PROXY_POOL_FILE` | 代理池文件（每行一个） |
+| `PROXY_POOL` | 推理代理池（逗号或换行分隔完整 URL；入池时按账号轮询分配；兼容旧别名 `DEEPAI_REGISTER_PROXY_POOL`）。容器入口在设置 `PROXY_POOL_FILE` 时仅用它首启播种池文件，随后对网关 unset |
+| `PROXY_POOL_FILE` | 代理池文件（每行一个；mtime 热重载，容器内由 `pool-heal.py` 后台循环维护，路径通常为 `/data/deepaicode2api.pool.txt`） |
+| `UR_API_KEY` | 仅容器入口使用：URnetwork API Key；与 `PROXY_POOL_FILE` 同时设置时启用出口池自愈后台循环 |
+| `POOL_TARGET` | 仅 `pool-heal.py` 使用：目标出口条数（默认 3；当前线上 8） |
 | `DEEPAI2API_ENV_FILE` | 指定 `.env` 路径 |
 | `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.60 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` 服务端历史暂存存活小时数（默认 `24`） |
