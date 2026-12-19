@@ -45,6 +45,13 @@ fi
 # 2) 换 tag（新 tag 会重新部署；/data 保留）
 altr docker set "$APP" --tag "$VER" | sed 's/^/  /'
 
+# 2b) 同名 tag 可能只改配置不拉镜像（2026-12-19 实测：tag 已是目标版本、digest 还是旧镜像，
+#     平台不再部署 → 版本门禁白等 5 分钟）：digest 落后就显式 redeploy 一次。
+if altr docker info "$APP" --json 2>/dev/null | tr -d ' \n' | grep -q '"updateAvailable":true'; then
+	echo "  tag 已指向 $VER 但运行镜像落后，执行 redeploy"
+	altr docker redeploy "$APP" | sed 's/^/  /'
+fi
+
 # 3) 等 live + /healthz 版本门禁（最多 5 分钟）
 i=0
 ver_ok=0

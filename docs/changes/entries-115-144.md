@@ -905,3 +905,65 @@ default_model=nemotron-3.5-lightning-free / lane 10 / drift 0`；三套路由 cu
   付费模型按 `HasQuota` 避开它们（当前线上流量几乎全是转付费的模型），符合预期；两号
   `status=ok`，未被标 error。
 - 回归：`go test ./...`、`go vet ./...`、`scripts/lint.sh --no-test`、`scripts/coverage-gate.sh` 全绿。
+
+## 137. 2026-12-19 例行扫描 + 上游目录摇摆 + v0.3.14 上线 + body cap 188 KB
+
+**客户端**：`downloads.deepai.org/deepai-code/releases/latest.yml` 仍是 **0.3.60**
+（`releaseDate` 2026-12-15T03:36:36Z，x64 `843,110,552 B` / `sha512 Z+7NQAFb…`、arm64
+`813,817,608 B` / `FR2mh+hU…`，与条目 132 逐字节一致）→ 零变更；代码 `AppVersion 0.3.60` /
+`LaneVersion 10` 已对齐，无需同步。
+
+**线上扫描（12-18 22:38Z → 12-19 02:03Z 最近 2000 条日志 + 24h）**
+- `/healthz`：`ready 12 / degraded 0 / blocked 0 / lane 10=10 / models 35 / encrypted /
+  canary_ok=true`；`scripts/audit.py` 7 PASS / 1 WARN（`model_not_found` 2 条）。
+- 24h access 19559 条：200×15319、**400×899**、404×4、502×2、408×1、401×1。
+- 窗口内 200×1950 / 400×46 / 502×3 / 499×1：400 里 44 条 `body_cap`（197–210 KB > 196608）、
+  2 条上游 `model_not_found`（`nemotron-3.5-lightning-free`，23:40:20Z 两个账号各一次）；
+  3 条 502 + 1 条 499 全是 `glyph-cluster` 在 192–194 KB 上的流式请求（2 条「上游响应
+  空闲超时（2m0s 无数据）」、1 条 `unexpected EOF`、1 条客户端取消）。
+- 号池：12 账号全 `ok`；2 个负余额（`pwvjkhiq1hwz` −0.05、`zupxzenogljb` −15.81），其余 10 个
+  31–50 Theos；4 条出口 8001–8004，`isp.oxylabs.io:8002` 被 WAF/VPN 冷却 1 次已恢复；
+  签到阻塞推理 6 次/24h（`laoda0226` 一次 10s 超时、`migueladorno236` 2.0–2.6s ×4，p95=1s）。
+- 404×4：某 OpenAI 兼容 UI 探测 `/v1/me`、`/v1/dashboard/billing/subscription`、
+  `/v1/dashboard/billing/usage`、`/me`（未加 stub，按需再说）。
+- canary：`nemotron-3.5-lightning-free` 24h 内 7 次 `not available on this endpoint`
+  （10:11 / 10:26 / 11:41 / 11:56 / 13:12 / 14:17 / 21:34Z，每对后自行 `recovered`）；
+  因不可用事实窗口 5m/2 次而 canary 15m 一次，canary 自身永远凑不够 2 次、不会触发降级
+  （只有真实请求会）—— 属设计预期，但 `/healthz.canary_ok` 会跟着上游摆动。
+
+**上游目录摇摆（新观察）**
+- 02:03:43Z 一次后台目录刷新拿到的是「9 个 flash 模型（`glm-5.3-flash` / `gpt-6-luna` /
+  `claude-haiku-5-5` / `deepseek-v4.1-flash` / `qwen-4-35b-a3b` / `minimax-m3.1-flash` /
+  `muse-ember` / `mimo-2.6-flash` / `inkling-2-mini`）改回免费、免费 4 → **13** / 付费 22、
+  默认 `glm-5.3-flash`、顺序改为免费块在前、`deepseek-v4.1-flash-fast` 改名
+  `DeepSeek V4.1 Flash 1214 Ultrafast`」，实测 `glm-5.3-flash` 请求 200（临时 key 打完即删）。
+- 但 02:10:12Z（v0.3.13 重启）与 02:18:36Z（v0.3.14 重启）两次拉取又都是「4 免费 / 31 付费、
+  默认 `nemotron-3.5-lightning-free`」。同一网关、同一 `probeAccount` 路径 → 是上游侧
+  目录灰度/摇摆，不是网关解析问题。
+- 结论：**`docs/models.md` 不改**（仍以稳定的 4 免费 / 31 付费、默认 nemotron 为准），
+  摇摆现象写进 `docs/limitations.md`；网关不做硬编码，目录一变 `theosPerRequest > 0`
+  自动决定 `requireQuota`（付费避让 / 免费仍可调度）。
+
+**v0.3.14 上线（修正一次「tag 已改但镜像未拉」）**
+- `altr docker info` 显示 tag 已是 `v0.3.14`、但 digest 仍是 v0.3.13 的 `59c344ba…`，
+  `latestDigest = 0d147ae…`、`updateAvailable=true`，`/healthz.version = v0.3.13`；
+  根因：`deploy-altare.sh v0.3.14` 先前只 `altr docker set --tag v0.3.14`，平台侧 tag
+  已相同就不再拉新镜像，版本门禁超时（5 分钟）。
+- 处置：`altr docker redeploy deepaicode2api` → 6 轮轮询后 `/healthz.version = v0.3.14`，
+  digest `0d147ae23ce7…`、`updateAvailable=false`、`deployedAt 2026-12-19T02:18:32Z`。
+- 教训（已改脚本）：`scripts/deploy-altare.sh` 在 `altr docker set --tag` 之后加了一步 ——
+  `altr docker info --json` 的 `updateAvailable=true` 时显式 `altr docker redeploy`；
+  改完重跑一次 `deploy-altare.sh v0.3.14` 全流程 40s 完成、`/healthz.version=v0.3.14`、
+  重启后 `context_body_bytes` 仍为 192512（设置落盘在 /data）。
+
+**body cap 调到 188 KB**
+- `POST /admin/api/settings {"context_body_bytes":192512}`（188 × 1024）→ 回读 `192512`，
+  `body_cap_mode` 仍为 `reject`。代码默认仍为 `196608`（`store.DefaultContextBodyBytes`），
+  只在线调整；`docs/limitations.md` 写明两者。
+- 依据：24h `body_cap` 400 共 899 条（4.6%），窗口内 197–210 KB 占 2.3%；同时 3 条 192–194 KB 的
+  `glyph-cluster` 没被拒、流式 2 分钟无数据后 502 —— 下调 4 KB 把「贴着上限拖死」变成
+  「立刻 400 让客户端压缩」（400 文案已带压缩提示）。
+
+**文档**
+- `docs/limitations.md`：模型可用性/目录摇摆说明 + body cap 线上值 192512。
+- `docs/changes.md`：索引表加 v0.3.14（部署）137 + 条目列表。
