@@ -10,7 +10,7 @@
   因为那是出口探测没通过时的兜底直连，不一定是出口坏。
 - 替换顺序：先 rotate-exit（免费、不动池文件）→ 再新建候选（上限 CREATE_TRIES）
   → 都不成，就把这些号挪到现有最闲出口，死出口留到下轮，不影响服务。
-- 改的是 PROXY_POOL_FILE（容器内 /data/deepaicode2api.pool.txt，mtime 热重载），不重启、不中断在途请求。
+- 改的是 PROXY_POOL_FILE（线上 /data/deepaicode2api.pool-v2.txt，mtime 热重载），不重启、不中断在途请求。
 """
 
 import json
@@ -89,9 +89,10 @@ def envval(key):
 
 
 def ekey(u):
-    """出口比较键：账号里存 host:port（无 scheme），池文件里有 https://。"""
+    """出口比较键：账号里存 host:port（无 scheme、无认证），池文件里可能带 scheme 与 user:pass@。"""
     u = (u or "").strip().lower()
-    return re.sub(r"^[a-z][a-z0-9+.-]*://", "", u).rstrip("/")
+    u = re.sub(r"^[a-z][a-z0-9+.-]*://", "", u)
+    return u.rsplit("@", 1)[-1].rstrip("/")
 
 
 def admin(path, body):
@@ -471,6 +472,8 @@ def selfcheck():
     assert ekey(a) != ekey(b)
     # 同一个出口的不同 scheme / 大小写必须归一（同 IP 被当新出口是 12-09 的真 bug）
     assert ekey("HTTPS://u:p@Host-A:7119") == ekey(a), ekey("HTTPS://u:p@Host-A:7119")
+    # 带认证的 socks5 池条目与账号里存的 host:port 必须归一（12-21 修的 5 条出口自愈盲区）
+    assert ekey("socks5://user:pass@204.143.92.30:5599") == ekey("204.143.92.30:5599")
 
     msg = "DeepAI is not available with a VPN"  # 线上原句：带空格、无错误码
     assert is_vpn_error(msg)

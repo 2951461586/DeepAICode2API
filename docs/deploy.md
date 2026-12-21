@@ -159,21 +159,21 @@ altr logs deepaicode2api --since 10m       # 应用日志 + [mihomo] 启动日�
 ```
 
 **出口池自愈（容器内后台循环，无 systemd）**：镜像已内置 `pool-heal.py`（带 Python3 + curl）。
-配置 `PROXY_POOL_FILE=/data/deepaicode2api.pool.txt` 与 `UR_API_KEY` 后，入口脚本会在启动网关前
+配置 `PROXY_POOL_FILE=/data/deepaicode2api.pool-v2.txt` 与 `UR_API_KEY` 后，入口脚本会在启动网关前
 起一个后台循环：首轮延迟 `POOL_HEAL_INITIAL_DELAY`（默认 120s），之后每 `POOL_HEAL_INTERVAL`
 （默认 1800s）执行一轮；日志以 `[pool-heal]` 前缀输出到 `altr logs`。首次启动若池文件不存在，
 入口脚本会把现有 `PROXY_POOL` 按逗号/换行播种到池文件，然后 `unset PROXY_POOL` 让网关只读
-`PROXY_POOL_FILE`（mtime 热重载，改池不重启）。`POOL_TARGET` 设为目标出口数（当前线上 8）。
+`PROXY_POOL_FILE`（mtime 热重载，改池不重启）。`POOL_TARGET` 设为目标出口数下限（当前线上 8；池文件现有 13 条出口：4 Oxylabs + 4 UR + 5 条带认证 SOCKS5，超过目标不增补）。
 旧 VM 的 `deepaicode2api-poolheal.timer` 不再需要，且旧 VM 侧 timer 单元与池自愈残留文件已清理。
 
 ```bash
 altr docker env set deepaicode2api \
-  PROXY_POOL_FILE=/data/deepaicode2api.pool.txt \
+  PROXY_POOL_FILE=/data/deepaicode2api.pool-v2.txt \
   UR_API_KEY=… POOL_TARGET=8
 ```
 
 - 网关校验：`curl https://<app>.go.altare.global/healthz` 期望
-  `accounts=12 ready=12 degraded=0 models=33 encrypted=true canary_ok=true`。
+  `accounts=13 ready=9 degraded=0 models=35 encrypted=true canary_ok=true`（ready 会随当日额度用完的账号数波动；2026-12-21 实测 4 个号额度用尽）。
   `lane_upstream` 随上游变（2026-12-16 起网关发 10，与 `lane_compiled` 一致；过渡窗口内上游同时放行 9 / 10）。
 - 账号被误标 error 时：`POST /admin/api/accounts {"action":"clear-errors"}` + `POST /admin/api/checkin {}`。
 - 镜像里 mihomo 的版本由 `MIHOMO_VERSION` 决定，只钉版本不校验 sha256。

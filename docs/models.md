@@ -39,7 +39,7 @@
 | `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | 0.3 | 付费（2026-12-18 起由免费改为 0.3 Theos），唯一非 320k 的模型 |
 | `deepai-cyber` | DeepAI Cyber | 320,000 | 131,072 | 0.3 | 付费（2026-12-18 起由免费改为 0.3 Theos），纯文本 |
 | `mimo-2.6-pro` | MiMo 2.6 Pro | 320,000 | 131,072 | 1 | 付费（2026-12-09 起由免费改为 1 Theos） |
-| `deepseek-v4.1-flash-fast` | DeepSeek V4.1 Flash 1017 Fast | 320,000 | 131,072 | 2 | 付费 |
+| `deepseek-v4.1-flash-fast` | DeepSeek V4.1 Flash 1214 Ultrafast | 320,000 | 131,072 | 2 | 付费 |
 | `ergo-1.0` | Ergo 1.0 | 320,000 | 131,072 | 2 | 付费（2026-12-04 起不再免费），纯文本 |
 | `minimax-m3` | MiniMax M3 | 320,000 | 131,000 | 2 | 付费，纯文本 |
 | `glm-5.3` | GLM 5.3 | 320,000 | 131,072 | 3 | 付费，纯文本 |

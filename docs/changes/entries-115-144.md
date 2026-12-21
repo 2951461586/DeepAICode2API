@@ -1004,3 +1004,29 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
   `assign-proxy` 空 id 探测 `pool_size=8, in_use=8`。
 - 首轮自愈（约 60s 后）：`池 8 账号 13 出口 8` → 8 条出口全部 `活` → `无需替换`。
 
+
+## 139. 2026-12-21 扫描收口：pool-heal 认证出口 ekey 盲区 + 部署脚本控制面重试 + 文档/目录同步（v0.3.16）
+
+**扫描发现**：
+1. 线上 5 条带认证 SOCKS5 出口（`socks5://user:pass@204.143.92.30/36/38/39/40:5599`）绕过 `pool-heal.py` 网关判活：
+   账号侧 `proxy` 存 `host:port`（无 scheme/无认证），`ekey()` 只剥 scheme 保留 `user:pass@` →
+   `by_exit` 查不到账号；随后 `curl_ok()` 在容器内无 `/root/.sk` 时直接返回 True，这几条出口既不探也不报「活」，
+   死掉会被当无主出口静默跳过（12-21 日志每轮只打 8 条「活」）。
+2. `scripts/deploy-altare.sh` 的 `altr` 调用无重试：12-21 实测控制面偶发 `console.altare.gg EOF`，
+   一次抖动会让 `docker set` 假失败，或跳过 2b 的 `redeploy` 判定后白等 5 分钟版本门禁。
+3. 文档漂移：线上 `PROXY_POOL_FILE=/data/deepaicode2api.pool-v2.txt` 且池文件 13 条出口（4 Oxylabs + 4 UR + 5 SOCKS5），
+   `docs/deploy.md` / `docs/config.md` / `docs/pool.md` / `exports/deploy-handover.txt` 仍写 `pool.txt` / 8 条；
+   `docs/models.md` 的 `deepseek-v4.1-flash-fast` 名称仍写 `DeepSeek V4.1 Flash 1017 Fast`（线上为 `DeepSeek V4.1 Flash 1214 Ultrafast`）。
+
+**改动**：
+- `scripts/pool-heal.py`：`ekey()` 去掉 `userinfo@`（`rsplit("@", 1)[-1]`），`selfcheck()` 增加带认证 socks5 与账号 `host:port` 归一断言；docstring 池路径改线上实际值。
+- `scripts/deploy-altare.sh`：新增 `altr_retry()`（3 次 / 间隔 2s），用于 `docker set`、2b 的 `docker info --json`、`docker redeploy`。
+- 文档：`docs/deploy.md` / `docs/config.md` / `docs/pool.md` 同步 `pool-v2.txt`、13 条出口与 `POOL_TARGET` 为下限；`docs/models.md` 修正 `-fast` 名称；`exports/deploy-handover.txt` 刷新 12-21 状态与观测。
+
+**复核（12-21）**：
+- 客户端协议面：`latest.yml` 仍 `0.3.60`（releaseDate 2026-12-15T03:36:36.861Z），与 `internal/model/types.go` 的 `AppVersion=0.3.60` / `LaneVersion=10` 一致；线上 `/healthz` `lane=10 / lane_compiled=10 / lane_upstream=10 / lane_drift=0`、`proof=off`；本机安装的桌面端是 0.3.58（0.3.59 → 0.3.60 白盒复核结论见 `docs/recon.md`，无需重做）。
+- 模型列表与计价：线上 `/v1/models` 35 条（4 免费 / 31 付费），`default=nemotron-3.5-lightning-free`；`models-diff.py` 四列零漂移，仅 `-fast` 名称一处已改；价格档 0.1 / 0.2 / 0.3 / 1 / 2 / 3 / 4 / 6 / 8 / 10 / 12 / 15 / 20 / 40 Theos/次，无 `theos_per_second`；`premier` 仅 31 个付费模型为 true；上下文 33 条 320k + `glyph-cluster` 256k + `claude-haiku-5-5` 95k；纯文本 7 条、接受图片 28 条；`gpt-6.3-astra` 是唯一 `api=openai-responses`。
+- 线上状态：13 账号 / `ready=9`（4 个号当日额度用尽：2 负余额 + 2 零余额，`refresh_at` 05:34Z–08:37Z）/ `degraded=0` / `blocked=0`；`canary_ok=true`；`audit.py` 8 项 0 FAIL / 2 WARN；近 12h 2000 条日志里 502 约 145 条（7%，集中在流式 `deepseek-v4.1-flash`：unexpected EOF 与上游 2m 无首字节各半，属上游侧），400 多为 192512 B body cap。
+- `scripts/lint.sh --no-test` 通过（含 pool-heal selfcheck）；`sh -n scripts/deploy-altare.sh` 通过；`drift-check.sh` 通过（客户端 0.3.60、目录 35 条一致）。
+
+**部署**：tag `v0.3.16` → image.yml 构建并上线（见下条文档提交记录）。

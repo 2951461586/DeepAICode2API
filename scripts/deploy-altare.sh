@@ -12,6 +12,21 @@
 # 前置：altr 已登录（altr whoami），GHCR 上该 tag 已构建完成。
 set -eu
 
+# Altare 控制面偶发 EOF（12-21 实测）：改 tag / 查 digest / redeploy 这些关键调用重试 3 次，
+# 否则一次抖动会让部署假失败，或跳过 redeploy 后白等 5 分钟版本门禁。
+altr_retry() {
+	n=0
+	while :; do
+		if out=$(altr "$@" 2>/dev/null); then
+			printf '%s\n' "$out"
+			return 0
+		fi
+		n=$((n + 1))
+		[ "$n" -ge 3 ] && return 1
+		sleep 2
+	done
+}
+
 VER=${1:-}
 if [ -z "$VER" ]; then
 	echo "用法: sh scripts/deploy-altare.sh vX.Y.Z [app] [url]" >&2
@@ -43,13 +58,22 @@ if command -v gh >/dev/null 2>&1; then
 fi
 
 # 2) 换 tag（新 tag 会重新部署；/data 保留）
-altr docker set "$APP" --tag "$VER" | sed 's/^/  /'
+if ! set_out=$(altr_retry docker set "$APP" --tag "$VER"); then
+	echo "altr docker set 失败（已重试 3 次）" >&2
+	exit 1
+fi
+printf '%s\n' "$set_out" | sed 's/^/  /'
 
 # 2b) 同名 tag 可能只改配置不拉镜像（2026-12-19 实测：tag 已是目标版本、digest 还是旧镜像，
 #     平台不再部署 → 版本门禁白等 5 分钟）：digest 落后就显式 redeploy 一次。
-if altr docker info "$APP" --json 2>/dev/null | tr -d ' \n' | grep -q '"updateAvailable":true'; then
+info_json=$(altr_retry docker info "$APP" --json || true)
+if printf '%s' "$info_json" | tr -d ' \n' | grep -q '"updateAvailable":true'; then
 	echo "  tag 已指向 $VER 但运行镜像落后，执行 redeploy"
-	altr docker redeploy "$APP" | sed 's/^/  /'
+	if ! redeploy_out=$(altr_retry docker redeploy "$APP"); then
+		echo "altr docker redeploy 失败（已重试 3 次）" >&2
+		exit 1
+	fi
+	printf '%s\n' "$redeploy_out" | sed 's/^/  /'
 fi
 
 # 3) 等 live + /healthz 版本门禁（最多 5 分钟）
