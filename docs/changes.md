@@ -14,7 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
-| v0.3.16 | 139 | 扫描收口：`pool-heal.py` `ekey()` 剥 `user:pass@`（修 5 条认证 SOCKS5 出口绕过网关判活的盲区，selfcheck 加断言）+ `deploy-altare.sh` 控制面 `altr` 调用重试 3 次 + 文档同步 `pool-v2.txt`/13 出口 + `models.md` 修正 `deepseek-v4.1-flash-fast` 名称；客户端 0.3.60 零漂移、目录 35 条（4 免费 / 31 付费）计价零漂移 |
+| v0.3.16 | 139 | 扫描收口：`pool-heal.py` `ekey()` 剥 `user:pass@`（修 5 条认证 SOCKS5 出口绕过网关判活的盲区，selfcheck 加断言；07:37Z 首轮 13/13 全 `活`）+ `deploy-altare.sh` 控制面 `altr` 调用重试 3 次（含 already deploying）+ 文档同步 `pool-v2.txt`/13 出口 + 部署上线 `v0.3.16`（07:36Z，健康）；客户端 0.3.60 零漂移；目录部署后再扫 `subq-savant-1.4` 下线 / `flint-v1.1` 新增（仍 35 条 4 免费 31 付费）并同步 `models.md` |
 | v0.3.15 | 138 | 容器内出口池自愈循环 + `PROXY_POOL_FILE` 热重载（Dockerfile 内置 python3/curl/pool-heal；入口首启播种池文件并 unset `PROXY_POOL`，后台循环每 30 分钟以 app 用户跑 pool-heal，日志 `[pool-heal]`）；线上切 `PROXY_POOL_FILE=/data/deepaicode2api.pool.txt` + `UR_API_KEY`，首轮 8 出口全活；旧 VM timer 残留与项目测试/临时/备份文件清理 |
 | v0.3.14（部署） | 137 | 例行扫描：客户端仍 0.3.60 零漂移；目录 02:03Z 短暂出现「13 免费 / 默认 glm-5.3-flash」变体、02:10Z / 02:18Z 两次拉取又回到「4 免费 / 默认 nemotron」（上游目录摇摆，models.md 不动、写入 limitations）；v0.3.14 真正上线（tag 已指但未拉新镜像，`redeploy` 后 digest `0d147ae`）；body cap 线上 196608 → 192512（188 KB，治 192–194 KB 请求流式 2m 无数据 502）；`audit.py` 7 PASS |
 | v0.3.14 | 136 | PR #17 移植：`theos_exhausted`（QuotaUntil）只拦付费模型 —— `EligibleForQuota` + `PlanOrder` fallback 档忽略 QuotaUntil + `HasEligibleFor` 同口径 + `markResult` 成功不清 QuotaUntil；用线上两个负余额账号（`pwvjkhiq1hwz` / `zupxzenogljb`）真实数据做集成验证：付费避开、免费仍 200 |
@@ -93,7 +93,7 @@
 #### 条目 115–144 → [`docs/changes/entries-115-144.md`](changes/entries-115-144.md)
 
 - 137 2026-12-19 例行扫描 + 上游目录摇摆（短暂 13 免费 / 默认 glm-5.3-flash，随后回到 4 免费 / nemotron）+ v0.3.14 上线 + body cap 188 KB
-- 139 2026-12-21 扫描收口：pool-heal 认证出口 ekey 盲区 + deploy-altare 控制面重试 + 文档/目录同步（v0.3.16；模型 35 条、客户端 0.3.60）
+- 139 2026-12-21 扫描收口 + v0.3.16 上线（pool-heal 认证出口 ekey 盲区、控制面重试、目录 subq→flint-v1.1）
 - 138 2026-12-19 容器内出口池自愈循环 + `PROXY_POOL_FILE` 热重载（v0.3.15）+ 旧 VM/timer 与项目测试/临时/备份文件清理
 - 132 2026-12-16 客户端 0.3.60 同步：车道 9 → 10（白盒复核双包 diff，`LaneVersion` 10 / `AppVersion` 0.3.60，目录 33 条零漂移）（v0.3.10）
 - 130 2026-12-15 例行扫描（客户端 0.3.59 零漂移 / 目录 32→33 / lane_upstream 10 观测 / geonode 代理列表实测 0/500 不可用）

@@ -1029,4 +1029,9 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
 - 线上状态：13 账号 / `ready=9`（4 个号当日额度用尽：2 负余额 + 2 零余额，`refresh_at` 05:34Z–08:37Z）/ `degraded=0` / `blocked=0`；`canary_ok=true`；`audit.py` 8 项 0 FAIL / 2 WARN；近 12h 2000 条日志里 502 约 145 条（7%，集中在流式 `deepseek-v4.1-flash`：unexpected EOF 与上游 2m 无首字节各半，属上游侧），400 多为 192512 B body cap。
 - `scripts/lint.sh --no-test` 通过（含 pool-heal selfcheck）；`sh -n scripts/deploy-altare.sh` 通过；`drift-check.sh` 通过（客户端 0.3.60、目录 35 条一致）。
 
-**部署**：tag `v0.3.16` → image.yml 构建并上线（见下条文档提交记录）。
+**部署（2026-12-21 07:36Z）**：
+- tag `v0.3.16` → image.yml 构建成功（4m34s，amd64+arm64）；期间 Altare 控制面抖动（`console.altare.gg EOF`、新容器两小时未起，07:32 手动 `altr docker redeploy` 恢复 v0.3.15 后再切 `v0.3.16`），最终 `version=v0.3.16`、digest `9d10cbdf…`、`deployedAt 07:36:06Z`。
+- 线上 `/healthz`：`accounts=13`、`ready=11`、`degraded=0`、`blocked=0`、`models=35`、`lane=10 / drift=0`、`canary_ok=true`、`encrypted=true`；`audit.py` 8 项 0 FAIL / 2 WARN；`drift-check.sh` 通过。
+- `[pool-heal]` 07:37Z 首轮：`池 13 账号 13 出口 13` → 原有 8 条 + 5 条带认证 SOCKS5 全部 `活` → `无需替换`（ekey 修复生效实证）。
+- 部署后复扫目录：上游下线免费 `subq-savant-1.4`、新增免费 `flint-v1.1`（ctx 262,144 / max 196,608 / 纯文本），仍 35 条（4 免费 / 31 付费）；已同步 `docs/models.md`，`models-diff.py` 零漂移。
+- 残留小项：`pool-heal.py` 日志短标签新增 `short()`（只取 host，不再把 `user:pass@` 尾部写进日志）；该函数在 v0.3.16 标签之后提交，随下一版镜像生效（v0.3.16 的 5 条 SOCKS5 日志标签仍含凭据尾部 4 字符）。

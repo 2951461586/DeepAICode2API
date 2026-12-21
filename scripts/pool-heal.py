@@ -95,6 +95,11 @@ def ekey(u):
     return u.rsplit("@", 1)[-1].rstrip("/")
 
 
+def short(u):
+    """日志里的出口短标签：只取 host 尾部，绝不把 user:pass@ 写进日志。"""
+    return ekey(u).rsplit(":", 1)[0][-8:]
+
+
 def admin(path, body):
     return sh(
         [
@@ -267,7 +272,7 @@ def try_replace(url, ids):
             time.sleep(5)
             ok, err = probe_account(ids[0])
             if ok:
-                log("    rotate 后复活", url.split(".")[0][-8:])
+                log("    rotate 后复活", short(url))
                 return True
             log("    rotate", i + 1, err[:50])
     # 第二招：新建候选，走网关复验（避开池里其它出口已用的 IP）
@@ -289,9 +294,9 @@ def try_replace(url, ids):
             dead_clients = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url) and not foreign(c[1])]
             if dead_clients:
                 ur_api("/network/remove-clients", {"client_ids": dead_clients})
-            log("    换新出口", new_url.split(".")[0][-8:], "→ 迁移", len(ids), "个号")
+            log("    换新出口", short(new_url), "→ 迁移", len(ids), "个号")
             return True
-        log("    候选未过网关", new_url.split(".")[0][-8:], err[:50])
+        log("    候选未过网关", short(new_url), err[:50])
         write_pool([u for u in read_pool() if u != new_url])
         ur_api("/network/remove-clients", {"client_ids": [cid]})
     # 第三招：把号挪到现有最闲出口（先从池里摘掉，避免又被选中）
@@ -348,9 +353,9 @@ def topup(by_exit):
     admin("/admin/api/accounts", {"action": "assign-proxy", "id": donor, "reassign": True})
     ok, err = probe_settled(donor)
     if ok:
-        log("  增补成功", new_url.split(".")[0][-8:])
+        log("  增补成功", short(new_url))
         return
-    log("  增补未过网关", new_url.split(".")[0][-8:], err[:50])
+    log("  增补未过网关", short(new_url), err[:50])
     write_pool([u for u in read_pool() if u != new_url])
     admin("/admin/api/accounts", {"action": "assign-proxy", "id": donor, "reassign": True})
     ur_api("/network/remove-clients", {"client_ids": [cid]})
@@ -430,37 +435,37 @@ def find_dead(pool, by_exit):
             res = list(ex.map(probe_account, ids))
         fails = [e for ok, e in res if not ok]
         if not fails:
-            log("  活", url.split(".")[0][-8:])
+            log("  活", short(url))
             alive += 1
             continue
                 # VPN 拒结是出口级的（2026-12-10 实测：同一条出口上两个号都回这句，
         # 别的出口上的号 200）；但它拿不到错误码，只能按文案认。
         if all(is_vpn_error(e) for e in fails):
             vpn.append(url)
-            log("  VPN 被拒（待定）", url.split(".")[0][-8:])
+            log("  VPN 被拒（待定）", short(url))
             continue
         if not all(any(k in e for k in EXIT_ERRORS) for e in fails):
-            log("  可疑（非出口错误，不动）", url.split(".")[0][-8:], fails[0][:60])
+            log("  可疑（非出口错误，不动）", short(url), fails[0][:60])
             continue
         if all(any(k in e for k in FALLBACK_ERRORS) for e in fails):
-            log("  直连兜底失败，等 20s 复探", url.split(".")[0][-8:])
+            log("  直连兜底失败，等 20s 复探", short(url))
             time.sleep(20)
             with ThreadPoolExecutor(max_workers=2) as ex:
                 res = list(ex.map(probe_account, ids))
             if all(ok for ok, _ in res):
-                log("  复探通过", url.split(".")[0][-8:])
+                log("  复探通过", short(url))
                 alive += 1
                 continue
         dead.append(url)
-        log("  死", url.split(".")[0][-8:], fails[0][:70])
+        log("  死", short(url), fails[0][:70])
     # 全池同时被判 VPN 多半是账号级封禁，此时 rotate / 换出口都是白花时间，
     # 所以只有至少一条别的出口活着（或池子里就这一条，不换就彻底没服务）时，
     # 才把 VPN 被拒的出口当死出口替换。
     if vpn and not vpn_to_replace(vpn, alive, len(pool)):
         for url in vpn:
-            log("  全池都被判 VPN，本轮不动", url.split(".")[0][-8:])
+            log("  全池都被判 VPN，本轮不动", short(url))
     for url in vpn_to_replace(vpn, alive, len(pool)):
-        log("  VPN 被拒→按死出口替换", url.split(".")[0][-8:])
+        log("  VPN 被拒→按死出口替换", short(url))
         dead.append(url)
     return dead
 
@@ -474,6 +479,7 @@ def selfcheck():
     assert ekey("HTTPS://u:p@Host-A:7119") == ekey(a), ekey("HTTPS://u:p@Host-A:7119")
     # 带认证的 socks5 池条目与账号里存的 host:port 必须归一（12-21 修的 5 条出口自愈盲区）
     assert ekey("socks5://user:pass@204.143.92.30:5599") == ekey("204.143.92.30:5599")
+    assert "pass" not in short("socks5://user:pass@204.143.92.30:5599"), short("socks5://user:pass@204.143.92.30:5599")
 
     msg = "DeepAI is not available with a VPN"  # 线上原句：带空格、无错误码
     assert is_vpn_error(msg)
@@ -513,7 +519,7 @@ def main():
                 log("警告：全部出口都被判死，本轮只处理头两条，人工介入")
             for url in dead[:MAX_REPLACE]:
                 ids = by_exit.get(ekey(url)) or []
-                log("  处理", url.split(".")[0][-8:], "号", len(ids))
+                log("  处理", short(url), "号", len(ids))
                 if not ids:
                     # 无主死出口：直接从池里摘掉并删 UR client
                     write_pool([u for u in read_pool() if ekey(u) != ekey(url)])

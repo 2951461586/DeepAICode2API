@@ -8,7 +8,7 @@
 ## 二、支持的模型
 
 模型目录**完全由上游下发**：网关只做缓存与别名，上游新增或下线模型都无需改代码。
-下表是 **2026-12-18** 从线上 `/v1/models` 导出的实时目录（35 个：4 免费 / 31 付费，
+下表是 **2026-12-21** 从线上 `/v1/models` 导出的实时目录（35 个：4 免费 / 31 付费，
 `default` 为 `nemotron-3.5-lightning-free`；当日上游把大多数原本免费的模型改成 0.1–0.3 Theos 计费，
 历次目录变更（31→32→33→35、改名、改价、下线）见 [changes.md](changes.md) 条目 118–133。
 
@@ -27,7 +27,7 @@
 | `beam-contributor` | Beam Contributor | 320,000 | 131,072 | **0** | 免费，纯文本（2026-12-18 新增） |
 | `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；实测上限 **256k**（260k 完整、320k 硬拒绝） |
 | `nemotron-3.5-lightning-free` | Nemotron 3.5 Lightning Free | 320,000 | 65,000 | **0** | 免费，纯文本，**当前默认模型**（2026-12-18 新增） |
-| `subq-savant-1.4` | SubQ Savant 1.4 | 320,000 | 131,072 | **0** | 免费（2026-12-18 新增，上线初期曾间歇 `model_not_found`） |
+| `flint-v1.1` | Flint v1.1 | 262,144 | 196,608 | **0** | 免费，纯文本（2026-12-21 新增；同日免费模型 `subq-savant-1.4` 下线） |
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1214 | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos；上游下拉是 `DeepSeek V4.1 Flash 1214`） |
 | `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos）；实测 320k 完整（见 [api.md](api.md) 上下文契约） |
 | `muse-ember` | Muse Ember 1.1 | 320,000 | 131,072 | 0.1 | 付费（2026-12-18 起由免费改为 0.1 Theos；标称上下文同日从 1,048,576 改回 320,000） |
@@ -36,7 +36,7 @@
 | `inkling-2-mini` | Inkling 2 Mini | 320,000 | 131,072 | 0.2 | 付费（2026-12-18 起由免费改为 0.2 Theos） |
 | `mimo-2.6-flash` | MiMo 2.6 Flash | 320,000 | 131,072 | 0.2 | 付费（2026-12-18 起由免费改为 0.2 Theos）；实测有效上限 140k |
 | `minimax-m3.1-flash` | MiniMax M3.1 Flash | 320,000 | 131,072 | 0.2 | 付费（2026-12-18 起由免费改为 0.2 Theos） |
-| `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | 0.3 | 付费（2026-12-18 起由免费改为 0.3 Theos），唯一非 320k 的模型 |
+| `claude-haiku-5-5` | Claude Haiku 5.5 | 95,000 | 64,000 | 0.3 | 付费（2026-12-18 起由免费改为 0.3 Theos）；上下文 95k（当前最小） |
 | `deepai-cyber` | DeepAI Cyber | 320,000 | 131,072 | 0.3 | 付费（2026-12-18 起由免费改为 0.3 Theos），纯文本 |
 | `mimo-2.6-pro` | MiMo 2.6 Pro | 320,000 | 131,072 | 1 | 付费（2026-12-09 起由免费改为 1 Theos） |
 | `deepseek-v4.1-flash-fast` | DeepSeek V4.1 Flash 1214 Ultrafast | 320,000 | 131,072 | 2 | 付费 |
@@ -62,8 +62,8 @@
 
 说明：
 
-- 只有 `beam-contributor` / `deepai-cyber` / `ergo-1.0` / `glm-5.3` / `glyph-cluster` /
-  `minimax-m3` / `nemotron-3.5-lightning-free` 是纯文本（`input: [text]`），其余都接受图片输入
+- 只有 `beam-contributor` / `deepai-cyber` / `ergo-1.0` / `flint-v1.1` / `glm-5.3` /
+  `glyph-cluster` / `minimax-m3` / `nemotron-3.5-lightning-free` 是纯文本（`input: [text]`），其余都接受图片输入
   （`input: [text, image]`）；全部支持推理（`reasoning`）；
 - **车道 7 / 8 / 9 的目录把 `contextWindow` 统一收敛到 320,000，只有 `glyph-cluster`
   是 256,000**（0.3.41 起的线上目录）。`muse-ember` 曾在 2026-12-09 标称到 1,048,576，

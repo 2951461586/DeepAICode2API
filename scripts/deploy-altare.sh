@@ -17,12 +17,22 @@ set -eu
 altr_retry() {
 	n=0
 	while :; do
-		if out=$(altr "$@" 2>/dev/null); then
+		if out=$(altr "$@" 2>&1); then
 			printf '%s\n' "$out"
 			return 0
 		fi
+		# 上一次指令已经触发部署时，重试会回 already deploying：当作成功，由后面的门禁等待
+		case "$out" in
+		*"already deploying"*)
+			printf '%s\n' "$out"
+			return 0
+			;;
+		esac
 		n=$((n + 1))
-		[ "$n" -ge 3 ] && return 1
+		if [ "$n" -ge 3 ]; then
+			printf '%s\n' "$out" >&2
+			return 1
+		fi
 		sleep 2
 	done
 }
