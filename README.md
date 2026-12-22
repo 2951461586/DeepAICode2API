@@ -81,7 +81,7 @@ printf 'DEEPAI2API_MASTER_KEY=%s\n' "$(openssl rand -hex 32)" >> .env
 状态文件: …/deepaicode2api-data.json
 机器指纹: a1b2c3d4e5f6…（用于上游按天发放免费 Theos）
 已导入账号 desktop-…（~/.deepai-code/userdata/secrets/deepai-account.bin）
-模型目录已更新：35 个模型，默认 nemotron-3.5-lightning-free
+模型目录已更新：35 个模型，默认 glm-5.3-flash
 DeepAICode2API dev 已启动: http://127.0.0.1:10087/
 ```
 
@@ -91,12 +91,12 @@ DeepAICode2API dev 已启动: http://127.0.0.1:10087/
 # OpenAI 风格
 curl http://127.0.0.1:10087/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"nemotron-3.5-lightning-free","messages":[{"role":"user","content":"hi"}]}'
+  -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}]}'
 
 # 流式
 curl -N http://127.0.0.1:10087/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"nemotron-3.5-lightning-free","messages":[{"role":"user","content":"hi"}],"stream":true}'
+  -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}],"stream":true}'
 ```
 
 Python OpenAI SDK：
@@ -105,7 +105,7 @@ Python OpenAI SDK：
 from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:10087/v1", api_key="sk-...")
 print(client.chat.completions.create(
-    model="nemotron-3.5-lightning-free",
+    model="glm-5.3-flash",
     messages=[{"role": "user", "content": "hello"}],
 ).choices[0].message.content)
 ```

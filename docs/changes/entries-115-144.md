@@ -1035,3 +1035,43 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
 - `[pool-heal]` 07:37Z 首轮：`池 13 账号 13 出口 13` → 原有 8 条 + 5 条带认证 SOCKS5 全部 `活` → `无需替换`（ekey 修复生效实证）。
 - 部署后复扫目录：上游下线免费 `subq-savant-1.4`、新增免费 `flint-v1.1`（ctx 262,144 / max 196,608 / 纯文本），仍 35 条（4 免费 / 31 付费）；已同步 `docs/models.md`，`models-diff.py` 零漂移。
 - 残留小项：`pool-heal.py` 日志短标签新增 `short()`（只取 host，不再把 `user:pass@` 尾部写进日志）；该函数在 v0.3.16 标签之后提交，随下一版镜像生效（v0.3.16 的 5 条 SOCKS5 日志标签仍含凭据尾部 4 字符）。
+
+## 140. 2026-12-22 例行扫描：上游计费面回摆（13 免费 / 默认 glm-5.3-flash）+ 文档同步
+
+**扫描结果（线上 v0.3.16 / HEAD 297aa26）**：
+
+1. **客户端与协议面零漂移**：`latest.yml` 仍 `0.3.60`（releaseDate `2026-12-15T03:36:36.861Z`），
+   与 `internal/model/types.go` 的 `AppVersion=0.3.60` / `LaneVersion=10` 一致；`/healthz`
+   `lane=10 / lane_compiled=10 / lane_upstream=10 / lane_drift=0`、`proof=off`、`encrypted=true`。
+   无新客户端版本 → 无需重做白盒复核。
+2. **模型目录回摆**：线上 `/v1/models` 35 条，但 **13 免费 / 22 付费、`default=glm-5.3-flash`**
+   （12-18 被改成 0.1–0.3 Theos 的 9 个 flash 档模型 `glm-5.3-flash` / `deepseek-v4.1-flash` /
+   `qwen-4-35b-a3b` / `minimax-m3.1-flash` / `muse-ember` / `gpt-6-luna` / `claude-haiku-5-5` /
+   `mimo-2.6-flash` / `inkling-2-mini` 全部转回 0 Theos）。网关 01:36Z 的缓存已是新目录；
+   06:40Z 显式 `POST /admin/api/models` 刷新后复核一致（说明不是缓存灰度的瞬时值，12-19 的
+   「摇摆变体」现已落定）。名称两处变化：`claude-sonnet-5-5` → `Claude Sonnet 5.6`、
+   `claude-opus-5-5` → `Claude Opus 5.6`。其余不变：字段并集同前、无 `theosPerSecond`、
+   `premier` 仅 22 个付费模型为 true、`gpt-6.3-astra` 仍是唯一 `api=openai-responses`、
+   上下文 32 条 320k + `flint-v1.1` 262,144 + `glyph-cluster` 256,000 + `claude-haiku-5-5` 95,000、
+   纯文本 8 条。
+   **网关代码无需改**：`theosPerRequest > 0` 自动决定计费选号（`requireQuota`），`default` 跟目录。
+   仅文档过期：`docs/models.md` 的表格计价 / 默认模型 / 名称、`docs/limitations.md` 的目录摇摆段、
+   `docs/api.md` 与 README 的默认模型示例。
+3. **线上运行**：13 账号 / `ready=9`（4 个号额度用尽：2 负余额 `-0.048` / `-15.81` + 2 零余额，
+   `quota_fresh=13`、`quota_due=0`）/ `degraded=0` / `blocked=0` / `canary_ok=true`；
+   `audit.py` 8 项 **0 FAIL / 2 WARN**（`logs.model_not_found` 2 条：`beam-contributor` 与
+   `nemotron-3.5-lightning-free` 各 1 条 `not available on this endpoint`；`dup_body_400` 4 条）；
+   近 ~19.5h 2000 条日志：200 1711 / 400 133 / 502 100（5%，低于上轮 7%；集中在流式
+   `claude-haiku-5-5` 63 与 `gpt-6-luna` 21：unexpected EOF 58 + 上游 2m 无首字节 42）/ 504 13 / 499 43，
+   400 仍以 192512 B body cap 为主（131）。`[pool-heal]` 每轮 `池 13 账号 13 出口 13` → 全部 `活` → `无需替换`。
+4. **残留待办（需发版）**：`pool-heal.py` 的 `short()` 日志脱敏（条目 139 记的残留）已在 HEAD
+   （`297aa26`）但不在 v0.3.16 镜像里，线上 `[pool-heal]` 标签仍含 SOCKS5 凭据尾 4 字符
+   （如 `rSbW@204`）；需下一个 tag（v0.3.17）才生效。
+5. 扫描过程中 Altare 控制面再次出现 `console.altare.gg EOF`（`altr docker env ls`），重试后恢复 → 再次印证控制面重试必要，无需加码。
+
+**改动**：仅文档同步（`docs/models.md`、`docs/limitations.md`、`docs/api.md`、`README.md` /
+`README.en.md` 的默认模型示例、`exports/deploy-handover.txt` 观测段），外加本条目与索引。
+无代码改动。
+
+**验证**：`models-diff.py`（刷新后快照 vs `docs/models.md`）四列零漂移；`sh scripts/drift-check.sh`
+（`GATEWAY_URL=https://deepaicode2api.go.altare.global`）通过；`scripts/audit.py` 8 PASS / 0 FAIL / 2 WARN。

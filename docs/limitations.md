@@ -102,8 +102,9 @@
   2026-12-19 02:03Z 还看到目录**摇摆**：同一天晩上曾拉到「 9 个 flash 模型重新免费 / 免费 13 个 /
   默认 `glm-5.3-flash`」的变体，7 分钟后重启再拉又回到「4 免费 / 默认
   `nemotron-3.5-lightning-free`」（后者是 02:10Z 与 02:18Z 两次拉取的结果）；
-  `nemotron-3.5-lightning-free` 直至 12-18 21:34Z 仍偶发同一 400、canary 24h 内 7 次
-  `not available on this endpoint`。上下架、改价、目录灰度为上游行为，网关只按当前目录 +
+  **2026-12-22 06:40Z 显式刷新复核后上游已稳定切到「13 免费 / 22 付费、默认
+  `glm-5.3-flash`」**（`docs/models.md` 已按它更新）；`nemotron-3.5-lightning-free` 与
+  `beam-contributor` 仍偶发 `not available on this endpoint`（12-21～22 窗口各 1 条）。上下架、改价、目录灰度为上游行为，网关只按当前目录 +
   可用性事实自适应，不做硬编码（`docs/models.md` 以最近一次稳定拉取为准）；
 - **请求体上限与超限处置**（v0.3.9 起，`context_body_bytes` 代码默认 196608、
   `body_cap_mode` 默认 `reject`；**线上 2026-12-19 起设为 192512（188 KB）**）：上游在约 196 KB 处会对请求体「静默砍头」
