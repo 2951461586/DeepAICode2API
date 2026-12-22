@@ -1036,7 +1036,7 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
 - 部署后复扫目录：上游下线免费 `subq-savant-1.4`、新增免费 `flint-v1.1`（ctx 262,144 / max 196,608 / 纯文本），仍 35 条（4 免费 / 31 付费）；已同步 `docs/models.md`，`models-diff.py` 零漂移。
 - 残留小项：`pool-heal.py` 日志短标签新增 `short()`（只取 host，不再把 `user:pass@` 尾部写进日志）；该函数在 v0.3.16 标签之后提交，随下一版镜像生效（v0.3.16 的 5 条 SOCKS5 日志标签仍含凭据尾部 4 字符）。
 
-## 140. 2026-12-22 例行扫描：上游计费面回摆（13 免费 / 默认 glm-5.3-flash）+ 文档同步
+## 140. 2026-12-22 例行扫描 + v0.3.17 上线（目录灰度摇摆复核 / pool-heal 日志脱敏生效）+ 文档同步
 
 **扫描结果（线上 v0.3.16 / HEAD 297aa26）**：
 
@@ -1044,19 +1044,18 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
    与 `internal/model/types.go` 的 `AppVersion=0.3.60` / `LaneVersion=10` 一致；`/healthz`
    `lane=10 / lane_compiled=10 / lane_upstream=10 / lane_drift=0`、`proof=off`、`encrypted=true`。
    无新客户端版本 → 无需重做白盒复核。
-2. **模型目录回摆**：线上 `/v1/models` 35 条，但 **13 免费 / 22 付费、`default=glm-5.3-flash`**
-   （12-18 被改成 0.1–0.3 Theos 的 9 个 flash 档模型 `glm-5.3-flash` / `deepseek-v4.1-flash` /
-   `qwen-4-35b-a3b` / `minimax-m3.1-flash` / `muse-ember` / `gpt-6-luna` / `claude-haiku-5-5` /
-   `mimo-2.6-flash` / `inkling-2-mini` 全部转回 0 Theos）。网关 01:36Z 的缓存已是新目录；
-   06:40Z 显式 `POST /admin/api/models` 刷新后复核一致（说明不是缓存灰度的瞬时值，12-19 的
-   「摇摆变体」现已落定）。名称两处变化：`claude-sonnet-5-5` → `Claude Sonnet 5.6`、
-   `claude-opus-5-5` → `Claude Opus 5.6`。其余不变：字段并集同前、无 `theosPerSecond`、
-   `premier` 仅 22 个付费模型为 true、`gpt-6.3-astra` 仍是唯一 `api=openai-responses`、
-   上下文 32 条 320k + `flint-v1.1` 262,144 + `glyph-cluster` 256,000 + `claude-haiku-5-5` 95,000、
-   纯文本 8 条。
+2. **上游目录灰度摇摆（两份变体交替）**：35 条模型，出现两份目录：
+   - **A（4 免费 / 31 付费，`default=nemotron-3.5-lightning-free`）**：12-18 起线上常态；
+   - **B（13 免费 / 22 付费，`default=glm-5.3-flash`）**：9 个 flash 档模型
+     （`glm-5.3-flash` / `deepseek-v4.1-flash` / `qwen-4-35b-a3b` / `minimax-m3.1-flash` /
+     `muse-ember` / `gpt-6-luna` / `claude-haiku-5-5` / `mimo-2.6-flash` / `inkling-2-mini`）
+     重新标 0 Theos。12-22 实测序列：**01:36Z** 网关缓存已是 B；**06:40Z** 显式
+     `POST /admin/api/models` 刷新仍是 B；**07:03Z** v0.3.17 重启后的启动探目录又回到 A。
+   → 与 12-19 的摇摆同源，尚未落定；`docs/models.md` 按 07:03Z 线上当前值（A）记录，并在说明与
+   `docs/limitations.md` 注明 B 变体。两份目录除计价 / 默认外逐字段一致，仅名称两处变化：
+   `claude-sonnet-5-5` → `Claude Sonnet 5.6`、`claude-opus-5-5` → `Claude Opus 5.6`；
+   字段并集不变、无 `theosPerSecond`、`gpt-6.3-astra` 仍是唯一 `api=openai-responses`。
    **网关代码无需改**：`theosPerRequest > 0` 自动决定计费选号（`requireQuota`），`default` 跟目录。
-   仅文档过期：`docs/models.md` 的表格计价 / 默认模型 / 名称、`docs/limitations.md` 的目录摇摆段、
-   `docs/api.md` 与 README 的默认模型示例。
 3. **线上运行**：13 账号 / `ready=9`（4 个号额度用尽：2 负余额 `-0.048` / `-15.81` + 2 零余额，
    `quota_fresh=13`、`quota_due=0`）/ `degraded=0` / `blocked=0` / `canary_ok=true`；
    `audit.py` 8 项 **0 FAIL / 2 WARN**（`logs.model_not_found` 2 条：`beam-contributor` 与
@@ -1064,14 +1063,31 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
    近 ~19.5h 2000 条日志：200 1711 / 400 133 / 502 100（5%，低于上轮 7%；集中在流式
    `claude-haiku-5-5` 63 与 `gpt-6-luna` 21：unexpected EOF 58 + 上游 2m 无首字节 42）/ 504 13 / 499 43，
    400 仍以 192512 B body cap 为主（131）。`[pool-heal]` 每轮 `池 13 账号 13 出口 13` → 全部 `活` → `无需替换`。
-4. **残留待办（需发版）**：`pool-heal.py` 的 `short()` 日志脱敏（条目 139 记的残留）已在 HEAD
+4. **待发版小项（已随本轮上线带走）**：`pool-heal.py` 的 `short()` 日志脱敏已在 HEAD
    （`297aa26`）但不在 v0.3.16 镜像里，线上 `[pool-heal]` 标签仍含 SOCKS5 凭据尾 4 字符
-   （如 `rSbW@204`）；需下一个 tag（v0.3.17）才生效。
-5. 扫描过程中 Altare 控制面再次出现 `console.altare.gg EOF`（`altr docker env ls`），重试后恢复 → 再次印证控制面重试必要，无需加码。
+   （如 `rSbW@204`）→ 打 v0.3.17 上线后生效。
+5. 扫描过程中 Altare 控制面再次出现 `console.altare.gg EOF`（`altr docker env ls`），重试后恢复；
+   GitHub API 在等 image 构建时也偶发一次 EOF。
 
-**改动**：仅文档同步（`docs/models.md`、`docs/limitations.md`、`docs/api.md`、`README.md` /
-`README.en.md` 的默认模型示例、`exports/deploy-handover.txt` 观测段），外加本条目与索引。
-无代码改动。
+**改动**：文档同步（`docs/models.md`、`docs/limitations.md`、`docs/changes.md`、
+`exports/deploy-handover.txt` 观测段）；无代码改动（`pool-heal.py` 的 `short()` 与
+`deploy-altare.sh` 重试已在 v0.3.16 之后提交，本轮只是随 tag 进镜像）。
 
-**验证**：`models-diff.py`（刷新后快照 vs `docs/models.md`）四列零漂移；`sh scripts/drift-check.sh`
-（`GATEWAY_URL=https://deepaicode2api.go.altare.global`）通过；`scripts/audit.py` 8 PASS / 0 FAIL / 2 WARN。
+**验证（v0.3.16 期）**：`models-diff.py` 对 B 目录四列零漂移（后改回 A 再复跑零漂移）；
+`sh scripts/drift-check.sh` 通过；`scripts/audit.py` 8 PASS / 0 FAIL / 2 WARN；`lint.sh --no-test` 通过。
+
+**发布与部署（2026-12-22）**：
+- 提交 `77ea89d`（文档扫描）+ `0e5b2f2`（v0.3.17 版本号）→ tag `v0.3.17` 推送，image.yml 成功
+  （digest `sha256:9326e9713b818d6c521f7ac0cdfbd5c6e0a9fd1a3182ccaad73e535ef2d3565e`）。
+- `sh scripts/deploy-altare.sh v0.3.17`：`docker set` 已切 tag，脚本判定运行镜像落后触发
+  `redeploy` 时平台回 `already deploying`（`altr_retry` 按约定当成功，由版本门禁兜底）；
+  门禁通过：`altr docker info` status=live、digest 与 GHCR 一致、`/healthz.version=v0.3.17`。
+- 重启后观测：`/healthz` `accounts=13 / ready=6（当日额度用尽号 + 重启后首轮付费探测）/ degraded=0 /
+  blocked=0 / models=35 / default=nemotron-3.5-lightning-free / canary_ok=true / encrypted=true /
+  quota_fresh=13 / quota_due=0`；`audit.py` 8 项 0 FAIL / 2 WARN（`model_not_found` 2、`dup_body_400` 4）。
+- `[pool-heal]` 07:04Z 首轮：`池 13 账号 13 出口 13` → 13 条全 `活` → `无需替换`，标签已脱敏为
+  纯 host（`ylabs.io` / `your.com` / `43.92.30`…），不再带 `user:pass@` 尾 4 字符（`short()` 生效实证）。
+- 目录复查：启动日志 07:03:22Z `模型目录已更新：35 个模型，默认 nemotron-3.5-lightning-free`
+  → 上游目录回到 A 变体（见上文第 2 点），文档已按 A 记录并注明 B 变体。
+- 跟进提交（docs only，tag 之后）：把 `docs/models.md` / `README*.md` / `docs/api.md` 的默认模型与计价
+  回正为 A 变体，并在 `docs/limitations.md` / 本条目记录 12-22 的 A/B 摇摆序列。

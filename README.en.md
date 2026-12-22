@@ -84,7 +84,7 @@ Sample startup log:
 state file: …/deepaicode2api-data.json
 machine fingerprint: a1b2c3d4e5f6… (used by upstream for the daily free Theos)
 imported account desktop-… (~/.deepai-code/userdata/secrets/deepai-account.bin)
-model catalog updated: 35 models, default glm-5.3-flash
+model catalog updated: 35 models, default nemotron-3.5-lightning-free
 DeepAICode2API dev started: http://127.0.0.1:10087/
 ```
 
@@ -94,12 +94,12 @@ DeepAICode2API dev started: http://127.0.0.1:10087/
 # OpenAI style
 curl http://127.0.0.1:10087/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}]}'
+  -d '{"model":"nemotron-3.5-lightning-free","messages":[{"role":"user","content":"hi"}]}'
 
 # Streaming
 curl -N http://127.0.0.1:10087/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}],"stream":true}'
+  -d '{"model":"nemotron-3.5-lightning-free","messages":[{"role":"user","content":"hi"}],"stream":true}'
 ```
 
 Python OpenAI SDK:
@@ -108,7 +108,7 @@ Python OpenAI SDK:
 from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:10087/v1", api_key="sk-...")
 print(client.chat.completions.create(
-    model="glm-5.3-flash",
+    model="nemotron-3.5-lightning-free",
     messages=[{"role": "user", "content": "hello"}],
 ).choices[0].message.content)
 ```
