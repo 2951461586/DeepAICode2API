@@ -84,7 +84,7 @@ Sample startup log:
 state file: …/deepaicode2api-data.json
 machine fingerprint: a1b2c3d4e5f6… (used by upstream for the daily free Theos)
 imported account desktop-… (~/.deepai-code/userdata/secrets/deepai-account.bin)
-model catalog updated: 35 models, default nemotron-3.5-lightning-free
+model catalog updated: 39 models, default glm-5.3-flash
 DeepAICode2API dev started: http://127.0.0.1:10087/
 ```
 
@@ -94,12 +94,12 @@ DeepAICode2API dev started: http://127.0.0.1:10087/
 # OpenAI style
 curl http://127.0.0.1:10087/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"nemotron-3.5-lightning-free","messages":[{"role":"user","content":"hi"}]}'
+  -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}]}'
 
 # Streaming
 curl -N http://127.0.0.1:10087/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"nemotron-3.5-lightning-free","messages":[{"role":"user","content":"hi"}],"stream":true}'
+  -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hi"}],"stream":true}'
 ```
 
 Python OpenAI SDK:
@@ -108,7 +108,7 @@ Python OpenAI SDK:
 from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:10087/v1", api_key="sk-...")
 print(client.chat.completions.create(
-    model="nemotron-3.5-lightning-free",
+    model="glm-5.3-flash",
     messages=[{"role": "user", "content": "hello"}],
 ).choices[0].message.content)
 ```
@@ -217,7 +217,7 @@ the record.
 MIT. This project only replicates the call path of an already-signed-in local client; please observe
 DeepAI's terms of service.
 
-> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 / 0.3.58 / 0.3.59 / 0.3.60, and extended in 0.3.52 to cover the `--attest` helper)**: in
+> **The client's own declaration (added in 0.3.43, still present in 0.3.44 / 0.3.45 / 0.3.47 / 0.3.48 / 0.3.50 / 0.3.52 / 0.3.53 / 0.3.54 / 0.3.55 / 0.3.56 / 0.3.57 / 0.3.58 / 0.3.59 / 0.3.60 / 0.3.61, and extended in 0.3.52 to cover the `--attest` helper)**: in
 > `server.asar`'s `src/deepai/api.ts`, next to the lane header and check-in, a comment cites DeepAI
 > ToS §4 and states explicitly that these headers and the check-in exist for "DeepAI Code app
 > self-identification" and **must not be copied into other clients**. This project only reuses the

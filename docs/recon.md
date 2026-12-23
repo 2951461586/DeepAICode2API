@@ -6,6 +6,17 @@
 
 > 抓包时间：应用版本 **0.3.20**（车道 4，2026-11-07 发布）。
 >
+> **2026-12-23 复核到 0.3.61：车道仍 10，推理请求的 6 个头 / 端点 / Proof 输入 / 心跳前半段 / 机器指纹算法 / `openai-completions` chunk 全部相同；只多了赞助位专用的可选字段（beacon 尾部 `ad=`、`/gravity-display-proxy` 上的 `X-DeepAI-Code-Surface: cli`）和新的 `/deepai_code/device/`（CLI 设备登录）→ 只跟 `AppVersion` 到 0.3.61。**
+>
+> 0.3.61 实测（`latest.yml` `releaseDate` 2026-12-22T05:17:38.189Z，x64 968,658,224 B / sha512 `19nM+YHY…`，arm64 811,593,512 B / `Qw4s13iC…`；
+> 下载 x64 sha512 与 `latest.yml` 逐字节一致，解出 `app-64.7z` 968,103,377 B）：
+> - `app.asar` **22,824,926 B / 2,345 文件**（0.3.60：36,256,604 B / 2,386），`package.json` buildVersion **0.3.61** / `t3codeCommitHash: bb6cc44563b1`（0.3.60：`025c4d21e446`）；`main.cjs` 4,859,778 B（0.3.60：4,826,759）。
+> - `server.asar` **262,984,078 B / 25,250 文件**（0.3.60：294,124,224 B / 28,147）；`binCli-axFbL0sd.mjs` **12,057,317 B / 1,232 个 `//#region`**（0.3.60：`binCli-8M1oDADW.mjs` 13,218,251 B / 1,506）；模块拆分变了（binCli 外移出 `Collection-*` 等 chunk，`machineId.ts` 21,904 → 4,415 B，`compactionPolicy.ts` 4,996 → 24,038 B，新增 `deviceSignIn.ts` / `environmentCredential.ts` / `headless.ts` / `openCodeDeadline.ts` / `wireDiagnostics.ts`）。
+> - `src/deepai/` 逐区域 diff（57 → 62 个区域）：`DEEPAI_LANE_HEADERS` = `{"X-DeepAI-Code-Theos":"10","X-DeepAI-Code-Instance":randomBytes(16).hex}` **逐字符相同**；http 头集合仍是 Theos/Instance/Machine/Check-In/Beacon/Proof 六个 + 新的 Surface（只用于 `/gravity-display-proxy` 的终端 ad 请求，推理不带）；端点集合相同（`/theos` / `/chat/completions` / `/responses` / `/models` / `/session_turn` / `chat_attachments/*` / `/get_usage_summary` / `/privacy-preferences/get` / `/gravity-display-proxy`）+ 新的 `/deepai_code/device/`；上游主机仍是 `api.deepai.org`（+ `api2.deepai.org` 登录相关）。
+> - `machineId.ts` 算法相同（固件 UUID / `/etc/machine-id` → `sha256` hex → `X-DeepAI-Code-Machine`）；`laneProof.ts` 区域（`--attest` helper 协议与 proof 输入）**逐字节相同**；`deepAICallProofRequest`/`deepAICheckInProofRequest` 仍为 `{n,a,m,i,v}` / `{n,b}`；`deepAIBeacon` 仅多了可选的尾部 `ad=<赞助位检查结果>`（`sponsoredCheck`，`ok` 或其他状态；网关照旧省略）。
+> - `@earendil-works/pi-coding-agent` 的 `openai-completions` chunk 仍为 36,843 B / sha256 `3aae8673…` **逐字节相同**；`pi-ai/dist/api/openai-completions.js` 与 `dsh-llm-pi-ai` 的布局变了（拆文件），但 DeepAI provider 仍是 `api:"openai-completions"` + `supportsDeveloperRole:false`，请求体字段集合未变。
+> - 其余变更都在协议面外（UI / 历史同步 / 上下文压缩策略 compactionPolicy 大改 / web search 429 友好文案 / watchdog 观测字段）。
+>
 > **2026-12-16 复核到 0.3.60：唯一协议变更是车道 9 → 10（`DEEPAI_LANE_HEADERS Theos:"10"`）与 `AppVersion`，6 个头 / 端点 / Proof 输入 / 心跳 / 机器指纹 / 顶层 `openai-completions.js` 全部逐字符相同。**
 > 官方 `latest.yml`：`releaseDate` 2026-12-15T03:36:36.861Z，x64 843,110,552 B（sha512 `Z+7NQAFb…`）/ arm64 813,817,608 B（`FR2mh+hU…`），只列两个 `.exe`；下载 x64 安装包 sha512 与 `latest.yml` 逐字节一致。
 > 白盒是对 **0.3.59 → 0.3.60** 做的（0.3.59 安装包同轮下载解出：`app.asar` 36,220,909 B / 2,386 文件、`server.asar` 267,815,077 B / 25,790 文件、`binCli-BcJSXLZT.mjs` 13,206,603 B、helper `af2940d4…`，与 12-10 记录逐项吻合）。

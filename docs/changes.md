@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.18 | 141 | 例行扫描（2026-12-23）：客户端 0.3.61 白盒复核（车道仍 10，推理协议面零变更，只跟 `AppVersion` 到 0.3.61；beacon 可选 `ad=`、`X-DeepAI-Code-Surface: cli`、`/deepai_code/device/` 属协议面外）；上游目录稳定到第三变体 C（39 条 17 免费 / 22 付费 / 默认 `glm-5.3-flash`，新增 4 个免费模型）；线上 audit 0 FAIL / 2 WARN、502 3.5%、400 以 176 条 body cap 为主 + 22 条 `model_not_found`；文档同步 |
 | v0.3.17 | 140 | 例行扫描 + 上线：客户端 0.3.60 零漂移；上游目录两份变体交替（A 4 免费/默认 `nemotron-3.5-lightning-free` 为线上当前值；B 13 免费/默认 `glm-5.3-flash` 在 01:36Z/06:40Z 两次出现，07:03Z 重启又回 A），`claude-sonnet-5-5`/`claude-opus-5-5` 名称改 5.6；线上 audit 0 FAIL / 2 WARN、502 5%；tag `v0.3.17` 上线（`pool-heal.py` `short()` 日志脱敏生效：13 出口全活、标签仅 host）；文档同步 `models.md`/`limitations`/`api.md`/README |
 | v0.3.16 | 139 | 扫描收口：`pool-heal.py` `ekey()` 剥 `user:pass@`（修 5 条认证 SOCKS5 出口绕过网关判活的盲区，selfcheck 加断言；07:37Z 首轮 13/13 全 `活`）+ `deploy-altare.sh` 控制面 `altr` 调用重试 3 次（含 already deploying）+ 文档同步 `pool-v2.txt`/13 出口 + 部署上线 `v0.3.16`（07:36Z，健康）；客户端 0.3.60 零漂移；目录部署后再扫 `subq-savant-1.4` 下线 / `flint-v1.1` 新增（仍 35 条 4 免费 31 付费）并同步 `models.md` |
 | v0.3.15 | 138 | 容器内出口池自愈循环 + `PROXY_POOL_FILE` 热重载（Dockerfile 内置 python3/curl/pool-heal；入口首启播种池文件并 unset `PROXY_POOL`，后台循环每 30 分钟以 app 用户跑 pool-heal，日志 `[pool-heal]`）；线上切 `PROXY_POOL_FILE=/data/deepaicode2api.pool.txt` + `UR_API_KEY`，首轮 8 出口全活；旧 VM timer 残留与项目测试/临时/备份文件清理 |
@@ -96,6 +97,7 @@
 - 137 2026-12-19 例行扫描 + 上游目录摇摆（短暂 13 免费 / 默认 glm-5.3-flash，随后回到 4 免费 / nemotron）+ v0.3.14 上线 + body cap 188 KB
 - 139 2026-12-21 扫描收口 + v0.3.16 上线（pool-heal 认证出口 ekey 盲区、控制面重试、目录 subq→flint-v1.1）
 - 140 2026-12-22 例行扫描 + v0.3.17 上线：客户端 0.3.60 零漂移 + 目录 A/B 灰度摇摆（按 A 记录）+ pool-heal 日志脱敏生效
+- 141 2026-12-23 例行扫描：客户端 0.3.61 白盒复核（车道 10 不变，只跟 `AppVersion`）+ 目录第三变体 C（39 条 / 17 免费 / 默认 glm-5.3-flash，+4 免费模型）+ 文档同步
 - 138 2026-12-19 容器内出口池自愈循环 + `PROXY_POOL_FILE` 热重载（v0.3.15）+ 旧 VM/timer 与项目测试/临时/备份文件清理
 - 132 2026-12-16 客户端 0.3.60 同步：车道 9 → 10（白盒复核双包 diff，`LaneVersion` 10 / `AppVersion` 0.3.60，目录 33 条零漂移）（v0.3.10）
 - 130 2026-12-15 例行扫描（客户端 0.3.59 零漂移 / 目录 32→33 / lane_upstream 10 观测 / geonode 代理列表实测 0/500 不可用）

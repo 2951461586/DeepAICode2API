@@ -18,10 +18,10 @@
   回 400 让客户端压缩（issue #16：静默砍头会让 Agent 反复重跑同一批工具，直到 ~1.6 MB 才
   被上游 400）。`/v1/models` 的 `context_window` 也改成可用值（40000），上游标称 320,000
   另放在 `catalog_context_window` —— 双向一致，客户端不会再照 320k 组历史；
-- `X-DeepAI-Code-Theos` 发 `10`（0.3.60 起；0.3.58–0.3.59 是 9，0.3.52–0.3.57 是 8，0.3.41–0.3.50 是 7）。上游门槛可能放宽，也可能收窄成窗口：2026-11-19 实测 ≤7 全通过、
+- `X-DeepAI-Code-Theos` 发 `10`（0.3.60 起，0.3.61 仍是 10；0.3.58–0.3.59 是 9，0.3.52–0.3.57 是 8，0.3.41–0.3.50 是 7）。上游门槛可能放宽，也可能收窄成窗口：2026-11-19 实测 ≤7 全通过、
   2026-11-25 变为 7 / 8 窗口、2026-11-28 实测 7 已返 426 仅 8 通过、2026-12-04 放宽成 ≤8、**2026-12-06 随 0.3.58 发布先开 8 / 9 窗口后收紧为仅 9 通过（7 / 8 / 10 均 426），2026-12-10 0.3.59 发布后仍是仅 9，2026-12-16 实测 9 / 10 放行、11 返 426**；与上游当前车道的差异由
   `/theos` 的 `lane_version` 观测（`Server.UpstreamLane` / `LaneDrift`，控制台概览可见）；
-- 心跳 `X-DeepAI-Code-Beacon` 的 `v=` 必须是当前客户端版本（现为 **0.3.60**，见 `deepai.AppVersion`）；`pi=` 在 0.3.30 起是可选的，但发了不会错；
+- 心跳 `X-DeepAI-Code-Beacon` 的 `v=` 必须是当前客户端版本（现为 **0.3.61**，见 `deepai.AppVersion`）；`pi=` 在 0.3.30 起是可选的，但发了不会错；
 - 车道探测结果由**当前构建**验证过（`Settings.LaneBuild == deepai.LaneVersion`）时无条件信任，即使它比编译值旧；否则按 `max(存储值, 编译值)` 取较新值。探测序列从编译期车道开始，**不能先试旧车道**；
 - 请求体形状拒绝除匹配两版文案外，还兜底 `400 + code=invalid_request_error`；补形状重试仍失败时回传第二个错误；
 - Anthropic `budget_tokens` 按量级映射到 `low/medium/high/xhigh/max`（4k/16k/32k/64k 分界），`output_config.effort` 原样透传；2026-11-15 实测上游接受六档；
@@ -99,14 +99,13 @@
   可用性事实（`modelhealth.go`）：5 分钟内连续 2 次进入不可用，成功一次即清除；
   `defaultModelID` / `canaryModel` 自动跳过不可用模型（退到目录里第一个可用的免费模型），
   `/healthz` 的 `models_unavailable` 展示当前事实；不持久化、重启重新观察；
-  2026-12-19 02:03Z 还看到目录**摇摆**：同一天晩上曾拉到「 9 个 flash 模型重新免费 / 免费 13 个 /
-  默认 `glm-5.3-flash`」的变体，7 分钟后重启再拉又回到「4 免费 / 默认
-  `nemotron-3.5-lightning-free`」（后者是 02:10Z 与 02:18Z 两次拉取的结果）；
-  **2026-12-22 仍在两份目录之间摇摆**：01:36Z 缓存与 06:40Z 显式 `POST /admin/api/models` 两次
-  都是「13 免费 / 22 付费、默认 `glm-5.3-flash`」，但 07:03Z v0.3.17 重启后的启动探测又回到
-  「4 免费 / 默认 `nemotron-3.5-lightning-free`」（`docs/models.md` 按 07:03Z 的线上当前值记录，
-  并注明另一份变体）；`nemotron-3.5-lightning-free` 与 `beam-contributor` 仍偶发
-  `not available on this endpoint`（12-21～22 窗口各 1 条）。上下架、改价、目录灰度为上游行为，网关只按当前目录 +
+  **12-19 ~ 12-23 仍在多份目录之间摇摆**：12-19 02:03Z 两次拉取曾在早先的「A 4 免费 / 默认 `nemotron-3.5-lightning-free`」与
+  「B 13 免费 / 22 付费 / 默认 `glm-5.3-flash`」； 12-22 01:36Z 缓存与 06:40Z 显式 `POST /admin/api/models`
+  两次都是 B，07:03Z v0.3.17 重启后的启动探测又回 A；**12-23 07:16Z–07:19Z 连续 3 次拉取
+  稳定在第三份变体 C：39 条 / 17 免费 / 22 付费 / 默认 `glm-5.3-flash`**（9 个 flash 档 0 Theos +
+  新增 `mistral-5-nano` / `hy4-flash` / `subq-savant-1.5` / `ling-3.0-flash`，`docs/models.md` 按 C 记录）；
+  `nemotron-3.5-lightning-free` 与 `beam-contributor` 仍偶发
+  `not available on this endpoint`（12-21～22 窗口共 22 条 400，12-23 扫描时已不再发生）。上下架、改价、目录灰度为上游行为，网关只按当前目录 +
   可用性事实自适应，不做硬编码（`docs/models.md` 以最近一次稳定拉取为准）；
 - **请求体上限与超限处置**（v0.3.9 起，`context_body_bytes` 代码默认 196608、
   `body_cap_mode` 默认 `reject`；**线上 2026-12-19 起设为 192512（188 KB）**）：上游在约 196 KB 处会对请求体「静默砍头」

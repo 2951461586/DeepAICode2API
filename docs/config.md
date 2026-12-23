@@ -38,7 +38,7 @@
 | `UR_API_KEY` | 仅容器入口使用：URnetwork API Key；与 `PROXY_POOL_FILE` 同时设置时启用出口池自愈后台循环 |
 | `POOL_TARGET` | 仅 `pool-heal.py` 使用：目标出口数下限（默认 3；当前线上 8，池文件现有 13 条出口） |
 | `DEEPAI2API_ENV_FILE` | 指定 `.env` 路径 |
-| `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.60 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
+| `DEEPAI2API_LOGIN_PKCE` | 浏览器登录是否带 PKCE（默认 `true`，与桌面端 0.3.61 一致）；`0` 退回只发 `state`+`port` 的旧形态 |
 | `DEEPAI2API_HISTORY_TTL_HOURS` | `/v1/responses` 服务端历史暂存存活小时数（默认 `24`） |
 | `DEEPAI2API_HISTORY_MAX_ENTRIES` | `/v1/responses` 服务端历史暂存最多轮次（默认 `500`） |
 | `DEEPAI2API_EFFECTIVE_CONTEXT_WINDOW` | 上下文上限的全局覆写（优先级最高；默认统一 40000，见上方上下文契约；`0`/负数关闭） |

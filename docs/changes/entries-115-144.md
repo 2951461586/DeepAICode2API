@@ -1091,3 +1091,67 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
   → 上游目录回到 A 变体（见上文第 2 点），文档已按 A 记录并注明 B 变体。
 - 跟进提交（docs only，tag 之后）：把 `docs/models.md` / `README*.md` / `docs/api.md` 的默认模型与计价
   回正为 A 变体，并在 `docs/limitations.md` / 本条目记录 12-22 的 A/B 摇摆序列。
+
+## 141. 2026-12-23 例行扫描：客户端 **0.3.61** 白盒复核（车道仍 10，只跟 `AppVersion`）+ 上游目录第三变体 C（39 条 / 17 免费 / 默认 glm-5.3-flash）+ 文档同步
+
+**扫描结果（线上 v0.3.17 / HEAD 0f28e36，2026-12-23 07:16Z–07:25Z）**：
+
+1. **客户端版本漂移并已白盒复核：`latest.yml` 0.3.61**（`releaseDate` 2026-12-22T05:17:38.189Z，
+   x64 968,658,224 B / sha512 `19nM+YHY…`，arm64 811,593,512 B / `Qw4s13iC…`）。
+   - **车道未变**：线上 `/healthz` `lane=10 / lane_compiled=10 / lane_upstream=10 / lane_drift=0`、
+     `canary_ok=true`（`glm-5.3-flash`）；白盒解出 0.3.61 的 `DEEPAI_LANE_HEADERS` 仍是
+     `Theos:"10"` + `Instance: randomBytes(16).hex`，逐字符与 0.3.60 相同。
+   - **白盒 0.3.60 → 0.3.61**（x64 安装包下载 sha512 与 `latest.yml` 一致；解出 `app.asar` 22,824,926 B /
+     2,345 文件、`server.asar` 262,984,078 B / 25,250 文件、`binCli-axFbL0sd.mjs` 12,057,317 B /
+     1,232 个 `//#region`，对照 0.3.60 的 36,256,604 B / 294,124,224 B / `binCli-8M1oDADW.mjs`
+     13,218,251 B / 1,506 区域；`t3codeCommitHash` `025c4d21e446` → `bb6cc44563b1`）：
+     推理侧协议面**零变更** —— 6 个头（Theos / Instance / Machine / Check-In / Beacon / Proof）、
+     端点集合、`laneProof.ts`（`--attest` helper 协议）、Proof 输入 `{n,a,m,i,v}` / `{n,b}`、
+     机器指纹算法（固件 UUID / `/etc/machine-id` → sha256 hex）、
+     `@earendil-works/pi-coding-agent` 的 `openai-completions` chunk（36,843 B / `3aae8673…`）
+     全部相同；新增的只有协议面外的可选内容：beacon 尾部可选 `ad=<赞助位检查结果>`、
+     `/gravity-display-proxy` 上的 `X-DeepAI-Code-Surface: cli`（终端 ad 模式，推理不发）、
+     新端点 `/deepai_code/device/`（CLI 设备登录）与 5 个新 `src/deepai/*` 模块
+     （`deviceSignIn` / `environmentCredential` / `headless` / `openCodeDeadline` / `wireDiagnostics`）。
+     完整记录见 `docs/recon.md` 顶部 0.3.61 段。
+   - **结论**：只跟 `AppVersion` → **`0.3.61`**（`internal/model/types.go`），`LaneVersion` 保持 10；
+     `scripts/drift-check.sh` 恢复零漂移（CI 周一 drift 任务不再红）。
+2. **上游目录第三变体 C（稳定 > 一次扫描窗口）**：`/v1/models` 39 条（**17 免费 / 22 付费**），
+   `default=glm-5.3-flash`；07:16Z–07:19Z 连续三次拉取一致，`/healthz` `models=39`
+   `default_model=glm-5.3-flash`、`models_unavailable=[]`。相对 docs 记录的 A 变体：
+   - 9 个 flash 档（`glm-5.3-flash` / `deepseek-v4.1-flash` / `qwen-4-35b-a3b` /
+     `minimax-m3.1-flash` / `muse-ember` / `gpt-6-luna` / `claude-haiku-5-5` /
+     `mimo-2.6-flash` / `inkling-2-mini`）由 0.1–0.3 Theos 改回 **0**；
+   - 新增 4 个免费模型：`mistral-5-nano`（Mistral 5 Nano，320k / 262,144）、
+     `hy4-flash`（Tencent HY4 Flash，320k / 64,000）、`subq-savant-1.5`（SubQ Savant 1.5，320k /
+     131,072，接替 12-21 下线的 1.4）、`ling-3.0-flash`（Ling 3.0 Flash，256k / 32,000，**纯文本**）；
+   - 其余字段（名称、ctx、max、api、premier、input、reasoning）逐字段一致；`gpt-6.3-astra` 仍是
+     唯一 `api=openai-responses`；无 `theosPerSecond`；付费档价格 0.3 / 1 / 2 / 3 / 4 / 6 / 8 / 10 / 12 / 15 / 20 / 40 不变。
+   **网关代码无需改**：`theosPerRequest > 0` 决定计费选号，`default` 跟目录。
+3. **线上运行**：13 账号 / `ready=11` / `degraded=0` / `blocked=0` / `encrypted=true` / `proof=off` /
+   `quota_fresh=3–4` / `quota_due=0` / `proxy_cooling=0`；`audit.py` 8 项 **0 FAIL / 2 WARN**。
+   近 ~18.7 h 2000 条请求日志：**200 1724 / 400 198 / 502 69 / 499 9**
+   - 400：**176 条 body cap**（192512 B，客户端 claude-cli / deepseek-harness / copilot-agent-runtime
+     的长会话，仍是最大的一类拒绝，占全部请求 8.8%）+ **22 条 `model_not_found`**
+     （`beam-contributor` 19 条 + `nemotron-3.5-lightning-free` 3 条，集中在 12-22 13:42Z–16:47Z，
+     当时目录把这些模型列为可用而上游端点不认；12-23 扫描窗口已不再出现，`models_unavailable` 现为空）；
+   - 502：**3.5%**（上轮 5% / 7%），仍全是上游侧长流式行为：`unexpected EOF` 45 +
+     上游 2m 无首字节 23 + 1 条传输错误；集中在 `deepseek-v4.1-flash` 21 / `gpt-6-luna` 19 /
+     `claude-haiku-5-5` 12 / `qwen-4-35b-a3b` 10（都是 13 万–16 万 token 的长会话流式）；
+   - 499 9 条（客户端主动取消），与上轮 43 条相比大降；`cost>0` 的请求 0 条（目录全免费阶段）。
+4. **仓库健康**：`go test ./...` 全绿（22 包）；`scripts/lint.sh --no-test` 通过（含 pool-heal selfcheck、
+   前端冒烟）；无新增 `shortcut:` 债。CI 最近 8 次（ci / image / drift）全 success。
+   **待优化项（本轮未动）**：body cap 400 已连续两轮是第一大拒绝（8.8%，`context_body_bytes=192512`
+   是上游 ~196 KB 静默砍头的保险值，降不动也提不了，只能靠客户端压缩历史 / 减少 tools）；
+   502 3.5% 仍是上游长流式侧，网关无动作可做；两项都已在 `docs/limitations.md` 记录在案。
+
+**改动**：`internal/model/types.go` `AppVersion` 0.3.60 → **0.3.61**（`LaneVersion` 不变；注释改写为 0.3.61 复核结论）；
+文档 —— `docs/models.md` 按 C 变体重排 39 条（4 个新模型入表、9 个 flash 档改免费、
+`glm-5.3-flash` 标为当前默认、纯文本列表补 `ling-3.0-flash`、计费段改为多变体说明）；
+`docs/recon.md` 顶部补 0.3.61 白盒段；`docs/limitations.md` 摇摆段补 12-23 的 C 变体与
+`model_not_found` 22 条；`docs/api.md` / `README*.md` 的默认模型与示例改 `glm-5.3-flash`；
+`docs/changes.md` 索引 + 本条目；`exports/deploy-handover.txt` 观测段刷新。
+
+**验证**：`models-diff.py` 对 C 变体四列零漂移（39 条 17 免费 / 22 付费）；
+`audit.py` 8 项 0 FAIL / 2 WARN；`go test ./...` 全绿；`scripts/lint.sh --no-test` 通过；
+`sh scripts/drift-check.sh` 客户端版本一致（0.3.61；未设 `GATEWAY_KEY` 跳过目录项）。
