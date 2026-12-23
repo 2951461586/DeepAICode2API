@@ -10,11 +10,11 @@
 //
 // 用法：
 //   ADMIN_PW=... node scripts/prefix-churn.mjs
-//   GW=https://deepai-gw.liziai.cloud ADMIN_PW=... LIMIT=500 node scripts/prefix-churn.mjs
+//   GW=https://deepaicode2api.go.altare.global ADMIN_PW=... LIMIT=500 node scripts/prefix-churn.mjs
 //
 // 注意：日志里这两列要**部署包含该改动的版本之后**才会出现；老版本一律没有。
 
-const GW = (process.env.GW || 'https://deepai-gw.liziai.cloud').replace(/\/+$/, '');
+const GW = (process.env.GW || 'https://deepaicode2api.go.altare.global').replace(/\/+$/, '');
 const PW = process.env.ADMIN_PW || process.env.DEEPAI2API_ADMIN_PASSWORD || '';
 const LIMIT = Number(process.env.LIMIT || 500);
 

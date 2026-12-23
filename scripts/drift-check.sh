@@ -38,7 +38,7 @@ fi
 if [ -z "${GATEWAY_KEY:-}" ]; then
 	echo "模型目录：跳过（未设置 GATEWAY_KEY；它必须是网关签发的密钥，不是上游 Api-Key）"
 else
-	url="${GATEWAY_URL:-https://gw.liziai.cloud}"
+	url="${GATEWAY_URL:-https://deepaicode2api.go.altare.global}"
 	if ! curl -fsS -m 30 -H "Authorization: Bearer $GATEWAY_KEY" "$url/v1/models" -o "$tmp"; then
 		echo "模型目录：拉取失败（$url）" >&2
 		fail=1

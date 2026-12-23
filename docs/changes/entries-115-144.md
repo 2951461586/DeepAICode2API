@@ -1155,3 +1155,24 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
 **验证**：`models-diff.py` 对 C 变体四列零漂移（39 条 17 免费 / 22 付费）；
 `audit.py` 8 项 0 FAIL / 2 WARN；`go test ./...` 全绿；`scripts/lint.sh --no-test` 通过；
 `sh scripts/drift-check.sh` 客户端版本一致（0.3.61；未设 `GATEWAY_KEY` 跳过目录项）。
+
+**发布与部署（2026-12-23，tag `v0.3.18`）**：
+- 提交 `ca8e6fb` 推 main + tag `v0.3.18` → image.yml 成功（digest
+  `sha256:4c275844cb09…48e1f5`）；`sh scripts/deploy-altare.sh v0.3.18`：`docker set` 已切 tag，
+  `redeploy` 回 `already deploying`（`altr_retry` 当成功）但版本门禁随即通过，确认
+  `altr docker info` status=live、digest 与 GHCR 一致、`/healthz.version=v0.3.18`。
+- 重启后观测（07:58Z）：`/healthz` `accounts=13 / ready=9 / degraded=0 / blocked=0 / models=39 /
+  default=nemotron-3.5-lightning-free / canary_ok=true（nemotron-3.5-lightning-free）/
+  lane=10 / lane_upstream=10 / lane_drift=0 / encrypted=true / quota_fresh=13 / quota_due=0`。
+- **目录在部署窗口内又摆了一次（已写进 docs）**：07:16Z–07:19Z 是变体 C（39 条 / 17 免费 /
+  默认 `glm-5.3-flash`，当时按 C 提交了文档）；07:58Z v0.3.18 启动探测回到变体 D
+  （39 条 / **4 免费 / 35 付费** / 默认 `nemotron-3.5-lightning-free`，9 个 flash 档恢复 0.1–0.3 Theos，
+  4 个新模型 0.1）。`docs/models.md` 已改按 D 记录（新模型保留在表内），`docs/limitations.md`
+  补 C→D 序列；`models-diff.py` 对 D 四列零漂移。
+- 顺手修脚本默认地址：`scripts/drift-check.sh` 的 `GATEWAY_URL` 默认值还是已下线的
+  `https://gw.liziai.cloud`（带 `GATEWAY_KEY` 跑必 SSL 失败，CI 因不设 key 才没暴露），
+  `scripts/prefix-churn.mjs` 的 `GW` 默认值同病（`deepai-gw.liziai.cloud`）→ 都改指现网
+  `https://deepaicode2api.go.altare.global`（`audit.py` 默认值已是现网）。
+- 跟进提交：`docs: 目录 C→D 复核 + v0.3.18 上线记录`。`scripts/audit.py` 部署后复核 8 项
+  0 FAIL / 2 WARN（logs 窗口 200 1735 / 400 189 / 502 65 / 499 10 / 403 1）；
+  `scripts/drift-check.sh`（带 `GATEWAY_KEY`，默认地址已改）客户端 0.3.61 与目录 D 均零漂移。

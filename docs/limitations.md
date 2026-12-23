@@ -99,11 +99,13 @@
   可用性事实（`modelhealth.go`）：5 分钟内连续 2 次进入不可用，成功一次即清除；
   `defaultModelID` / `canaryModel` 自动跳过不可用模型（退到目录里第一个可用的免费模型），
   `/healthz` 的 `models_unavailable` 展示当前事实；不持久化、重启重新观察；
-  **12-19 ~ 12-23 仍在多份目录之间摇摆**：12-19 02:03Z 两次拉取曾在早先的「A 4 免费 / 默认 `nemotron-3.5-lightning-free`」与
-  「B 13 免费 / 22 付费 / 默认 `glm-5.3-flash`」； 12-22 01:36Z 缓存与 06:40Z 显式 `POST /admin/api/models`
-  两次都是 B，07:03Z v0.3.17 重启后的启动探测又回 A；**12-23 07:16Z–07:19Z 连续 3 次拉取
-  稳定在第三份变体 C：39 条 / 17 免费 / 22 付费 / 默认 `glm-5.3-flash`**（9 个 flash 档 0 Theos +
-  新增 `mistral-5-nano` / `hy4-flash` / `subq-savant-1.5` / `ling-3.0-flash`，`docs/models.md` 按 C 记录）；
+  **12-19 ~ 12-23 仍在多份目录之间摇摆**：12-19 02:03Z 两次拉取曾在早先的「A 35 条 4 免费 / 默认 `nemotron-3.5-lightning-free`」与
+  「B 35 条 13 免费 / 默认 `glm-5.3-flash`」；12-22 01:36Z 缓存与 06:40Z 显式 `POST /admin/api/models`
+  两次都是 B，07:03Z v0.3.17 重启后的启动探测又回 A；**12-23 07:16Z–07:19Z 连续 3 次拉取是
+  变体 C（39 条 / 17 免费 / 22 付费 / 默认 `glm-5.3-flash`：9 个 flash 档 0 Theos +
+  `mistral-5-nano` / `hy4-flash` / `subq-savant-1.5` / `ling-3.0-flash` 4 个新免费模型），
+  07:58Z v0.3.18 重启后的启动探测又回到变体 D（39 条 / 4 免费 / 35 付费 / 默认 nemotron，
+  13 个 flash 档恢复 0.1–0.3 Theos，4 个新模型 0.1）——`docs/models.md` 按 D 记录**；
   `nemotron-3.5-lightning-free` 与 `beam-contributor` 仍偶发
   `not available on this endpoint`（12-21～22 窗口共 22 条 400，12-23 扫描时已不再发生）。上下架、改价、目录灰度为上游行为，网关只按当前目录 +
   可用性事实自适应，不做硬编码（`docs/models.md` 以最近一次稳定拉取为准）；
