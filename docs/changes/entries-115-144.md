@@ -1212,3 +1212,52 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
 
 **遗留**：① `pool-heal` 对「代理层 407 但网关兜底全局出口成功」的出口判活盲区未修（本轮未动代码）；
 ② 13 号对 10 出口，3 条出口各带 2 个号（冗余比之前薄）；③ `/v1/responses` 上的 nemotron 400 未处理。
+
+## 143. 2026-12-25 修 pool-heal 判活盲区：网关出口预检成为一等事实（`/admin/api/exits`）+ 自愈循环改判口径（v0.3.19）
+
+**背景**：条目 142 里 4 条 Oxylabs 出口 CONNECT 407（套餐过期），网关按设计「沿用全局出口」，
+账号 checkin 全部成功 → `pool-heal.py` 每轮报 13 条全「活 / 无需替换」，死出口留在池里、
+4 个号一直走兜底。根因不是某一分支写错，而是**「出口死活」这件事在网关进程外不可见**：
+预检结论只活在进程内缓存里（且只有 true/false，没有原因），外部能看到的只有账号 checkin，
+而 checkin 走的是兜底路径。同一个盲区还连带三处：rotate 后只看 checkin 会假报「rotate 后复活」；
+新候选 / 增补的 `probe_settled` 同样只判账号；容器里无 `/root/.sk` 时 `curl_ok` 直接返回
+True，无主出口永远判活。
+
+**改动（网关）**：
+- `internal/proxy`：`EgressKey(raw)` 出口归一化键（去 scheme / 凭据、`host:port` 小写，
+  与 `pool-heal.py` 的 `ekey` 同一个键）；`ProxyPool.Entries()`（副本）—— 没有它，网关只知道
+  账号在用的出口，探不到池里还没分配的候选。
+- `internal/server/proxyhealth.go`：`probeEntry` 记住失败原因 `err`；`record` 带 error；
+  `state/snapshot/keys/failureCount` 输出快照（`exitState{proxy,ok,err,age_sec}`）；
+  `probeProxy` 拆成 `probeExitNow`（同步可复用）+ `runProbe`（测试注入 `probeExitFn`）；
+  `forceProbeExit`（强制重探，跳过 10 分钟 TTL）；`ProxyExitsFailed()`。
+- 新端点 `/admin/api/exits`（`internal/server/admin_exits.go`）：`GET` 拿快照；
+  `POST {"action":"probe"[,"proxy":"host:port"]}` 立刻重探单条 / 全部已知出口（并发上限 4，
+  `WithoutCancel` 保证调用方断连也探完）。**只允许已知出口**（已探测 / 账号在用 / 代理池配置），
+  拒绝任意 URL（管理口令不该变成内网探测器）；`proxy` 一律归一化 host:port，凭据不进响应。
+- `/healthz` 与 `/admin/api/overview` 新增 `exits_failed`（`statusPayload` 单一来源）；
+  `/admin/api/checkin` 每条结果带 `exit` 字段（账号成功但出口预检失败时一眼可见）。
+
+**改动（`scripts/pool-heal.py`）**：
+- `exit_snapshot(force_label, force)` / `probe_exits` 语义收进一个函数：读 `/admin/api/exits`，
+  **端点缺失（旧版 / 回滚）返回 None，自动退回账号 checkin 口径**，行为与旧版一致。
+- 判定逻辑拆成纯函数 `exit_is_dead` / `account_verdict` / `judge_exit`（`--selfcheck` 覆盖：
+  407 + 账号成功 → 死；预检通过 + 账号失败 → 按旧口径细分；无预检结论 → 旧行为）。
+  优先级：**出口预检失败 > 账号 checkin 结果**。
+- `find_dead`：缺失结论时强制重探（无主出口也能判，替代容器里恒真的 `curl_ok`）；
+  「全池出口预检失败」时先确认全局兜底路径还通（有账号 checkin 成功）才动池子，
+  否则视为整体网络 / 上游故障本轮不动（防止把能用的池子清空）。
+- `probe_settled(aid, label, ...)`：**出口预检 + 账号 checkin 两边都要通**才算复活，
+  每次都强制重探（跳过 TTL）；rotate / 新候选 / 增补三处统一走它；新候选 / 增补的
+  `assign-proxy` 改为带 `proxy=<新出口>`（不再依赖 least-used 恰好选中新候选）。
+
+**测试**：`internal/server/admin_exits_test.go`（失败出口可查询且带原因/凭据不外泄、
+强制重探绕过 TTL、未知出口 400、探全部已知出口覆盖池 + 账号、方法/action/坏 JSON、
+checkin 结果带 `exit`）；`internal/proxy/proxy_test.go`（EgressKey 跨形态归一、Entries 副本）；
+`pool-heal.py --selfcheck` 新增 10 条判据断言；`go test -race` 两个包全绿，
+`lint.sh --no-test` 通过；覆盖率：`handleAdminExits` 100% / `exitKeys` 95.5% / `probeExitKeys` 91.7%。
+本机对线上 v0.3.18（尚无新端点）跑了一轮 pool-heal（临时池文件）：日志
+`网关未提供 /admin/api/exits（旧版），按账号 checkin 判活` → 13 条全活 → `无需替换`，池文件未改。
+
+**部署**：tag `v0.3.19`（新端点 + pool-heal 新脚本进镜像）；上线后对线上跑一轮 pool-heal 实测
+`/admin/api/exits` 路径。

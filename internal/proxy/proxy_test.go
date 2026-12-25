@@ -3,6 +3,7 @@ package proxy
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -112,5 +113,49 @@ func TestParseProxyListInlineSeparators(t *testing.T) {
 	got := ParseProxyList("http://a:1,http://b:2;http://c:3 http://d:4")
 	if len(got) != 4 {
 		t.Fatalf("解析出 %d 条（%v），期望 4 条", len(got), got)
+	}
+}
+
+// TestEgressKeyNormalizesAcrossForms 固化跨系统对账键：账号里的完整 URL（带凭据 /
+// 不同 scheme / 大小写）与池文件里的 host:port 必须归一成同一个键，否则网关探到的
+// 坏出口与 pool-heal 要替换的条目对不上号（2026-12-25 Oxylabs 过期）。
+func TestEgressKeyNormalizesAcrossForms(t *testing.T) {
+	cases := map[string]string{
+		"socks5://user:pass@204.143.92.30:5599": "204.143.92.30:5599",
+		"204.143.92.30:5599":                    "204.143.92.30:5599",
+		"HTTPS://u:p@Host-A:7119/":              "host-a:7119",
+		"http://isp.oxylabs.io:8001":            "isp.oxylabs.io:8001",
+		"isp.oxylabs.io:8001":                   "isp.oxylabs.io:8001",
+		"  http://u:p@1.2.3.4:1  ":              "1.2.3.4:1",
+		"":                                      "",
+	}
+	for in, want := range cases {
+		if got := EgressKey(in); got != want {
+			t.Fatalf("EgressKey(%q) = %q，期望 %q", in, got, want)
+		}
+	}
+	// 键里绝不能带凭据。
+	if k := EgressKey("socks5://khyFt1KlUOYJ:pBVo5gCi43wc@198.65.8.40:6997"); strings.Contains(k, "pBVo5gCi43wc") {
+		t.Fatalf("EgressKey 泄露了凭据: %q", k)
+	}
+}
+
+// TestProxyPoolEntriesIsCopy 保证 Entries 不能反向改动池内条目。
+func TestProxyPoolEntriesIsCopy(t *testing.T) {
+	p, err := NewProxyPool("http://a:1,http://b:2")
+	if err != nil {
+		t.Fatalf("NewProxyPool: %v", err)
+	}
+	ents := p.Entries()
+	if len(ents) != 2 {
+		t.Fatalf("Entries = %v，期望 2 条", ents)
+	}
+	ents[0] = "tampered"
+	if got := p.Entries()[0]; got != "http://a:1" {
+		t.Fatalf("Entries 不是副本：池内条目被改成了 %q", got)
+	}
+	var nilPool *ProxyPool
+	if nilPool.Entries() != nil {
+		t.Fatal("nil 池的 Entries 应为 nil")
 	}
 }

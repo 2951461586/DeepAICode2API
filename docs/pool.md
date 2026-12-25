@@ -55,6 +55,18 @@
   `quota` / `fallback`，可单测、可回放），`poolsvc.Route` 按计划顺序占用在途槽位；
 - 推理侧按账号绑定的代理调用上游（`Server.clientFor`），管理接口只展示
   `host:port`，不泄露代理凭据；
+- **出口死活只认网关预检**（v0.3.19 起，2026-12-25 Oxylabs 407 过期事故的正解）：
+  专属出口要先过预检（CONNECT + 一次真实 `GET /deepai_code/theos`），预检失败的
+  出口按设计「沿用全局出口」——所以**账号 checkin 成功不代表出口是活的**（它可能是
+  经全局兜底走通的）。`GET /admin/api/exits` 下发每条出口的预检结论
+  （`{proxy, ok, err, age_sec}`，proxy 是归一化的 `host:port`）；
+  `POST /admin/api/exits {"action":"probe"[,"proxy":"host:port"]}` 立刻重探
+  （跳过 10 分钟缓存，等 TTL 会把刚换的候选判错）。只能探「已知出口」
+  （账号在用 / 已探测 / 代理池配置里的），不接受任意 URL。
+  `/healthz` 与概览带 `exits_failed`（>0 就是有账号在沿用全局出口）。`pool-heal.py`
+  判活、`probe_settled`（rotate / 新候选 / 增补复验）都以这份事实为准，网关没这个
+  端点（旧版 / 回滚）时自动退回旧的账号 checkin 口径；`checkin` 响应的每条结果也带
+  上了 `exit` 字段（账号成功但出口失败时一眼可见）；
 - 多样化出口有价值：每日免费 Theos 是**按网络（出口 IP）限额**发放的
   （见 `docs/recon.md` 的 `network_bound`），把 14 个号分散到 12 个出口后，
   有额度的账号从 5 个提升到 10 个。

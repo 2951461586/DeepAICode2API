@@ -164,6 +164,9 @@ altr logs deepaicode2api --since 10m       # 应用日志 + [mihomo] 启动日�
 （默认 1800s）执行一轮；日志以 `[pool-heal]` 前缀输出到 `altr logs`。首次启动若池文件不存在，
 入口脚本会把现有 `PROXY_POOL` 按逗号/换行播种到池文件，然后 `unset PROXY_POOL` 让网关只读
 `PROXY_POOL_FILE`（mtime 热重载，改池不重启）。`POOL_TARGET` 设为目标出口数下限（当前线上 8；池文件现有 10 条出口：5 条 UR + 5 条带认证 SOCKS5；2026-12-25 起去掉已过期的 4 条 Oxylabs，新增 `socks5://198.65.8.40:6997`，超过目标不增补）。
+判活以网关的出口预检事实为准（`GET/POST /admin/api/exits`：预检失败的出口会「沿用全局出口」，
+账号 checkin 成功不代表出口活；`pool-heal.py` 判死 / rotate / 新候选复验都强制重探，见 docs/pool.md §6.3）；
+`/healthz` 的 `exits_failed` 就是预检失败的出口数。
 旧 VM 的 `deepaicode2api-poolheal.timer` 不再需要，且旧 VM 侧 timer 单元与池自愈残留文件已清理。
 
 ```bash

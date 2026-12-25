@@ -117,3 +117,40 @@ func ReadProxyFile(path string) (string, error) {
 	}
 	return string(raw), nil
 }
+
+// Entries 返回池内全部原始代理串（副本，调用方改不动池）。
+//
+// 出口对账用：网关要知道「代理池配置里有哪些出口」才能为它们做健康探测
+// （见 /admin/api/exits），而不只是账号当前绑着的那几条。
+func (p *ProxyPool) Entries() []string {
+	if p == nil {
+		return nil
+	}
+	out := make([]string, len(p.entries))
+	copy(out, p.entries)
+	return out
+}
+
+// EgressKey 是出口的跨系统归一化比较键：host:port（小写，去掉 scheme 与凭据）。
+//
+// 同一条出口在不同地方长得不一样：账号里是完整 URL（可能带 user:pass@），
+// 池文件 / 控制台 / 运维脚本手里常是 host:port。它们必须是同一个键，
+// 否则「网关探到出口坏」与「脚本要替换哪条出口」对不上号
+// （2026-12-25 Oxylabs 过期事件里 pool-heal 的 ekey 与网关标签就靠这个对齐）。
+func EgressKey(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if u, err := Parse(s); err == nil {
+		return strings.ToLower(u.Host)
+	}
+	// 解析不成（缺端口 / 非法串）时退回最小归一化，至少别把凭据带出去。
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	}
+	if i := strings.LastIndex(s, "@"); i >= 0 {
+		s = s[i+1:]
+	}
+	return strings.ToLower(strings.TrimRight(s, "/"))
+}

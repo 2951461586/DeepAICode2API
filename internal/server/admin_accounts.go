@@ -150,6 +150,17 @@ func (s *Server) handleAdminCheckin(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		// 出口事实：这次探测走的到底是账号的专属出口，还是网关的全局兜底。
+		//
+		// checkin 成功**不代表**出口是好的：预检失败的专属出口按设计会沿用全局
+		// 出口，账号照样 200（2026-12-25 Oxylabs 过期时 pool-heal 就是这么被
+		// 骗过、把 4 条死出口当活出口）。把网关自己的预检结论一起下发，调用方
+		// 一次请求就分得清「账号好 + 出口坏」。
+		if k := proxyKey(o.Account); k != "" {
+			if st, ok := s.proxyProbe.state(k); ok {
+				item["exit"] = st
+			}
+		}
 		results = append(results, item)
 	}
 

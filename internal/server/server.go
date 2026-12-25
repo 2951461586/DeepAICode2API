@@ -39,6 +39,9 @@ type Server struct {
 	// proxyProbe 是出口可用性预检缓存（CONNECT + /theos 探测去重与 10m 缓存）。
 	proxyProbe exitProber
 
+	// probeExitFn 是出口预检的可注入实现（测试用；nil 走真实 probeExit）。
+	probeExitFn func(ctx context.Context, raw string) error
+
 	// warm 是后台签到预热的退避表（连续失败 → 2m…20m 不再预热）。
 	warm warmCooldown
 
@@ -165,6 +168,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/admin/api/stats", s.withAdminAuth(s.handleAdminStats))
 	mux.HandleFunc("/admin/api/settings", s.withAdminAuth(s.handleAdminSettings))
 	mux.HandleFunc("/admin/api/checkin", s.withAdminAuth(s.handleAdminCheckin))
+	// 出口预检事实（GET 快照 / POST 强制重探）：pool-heal 判出口死活的唯一来源。
+	mux.HandleFunc("/admin/api/exits", s.withAdminAuth(s.handleAdminExits))
 	// 版本与更新检查（服务端代查 GitHub，前端 CSP 不允许直连）。
 	mux.HandleFunc("/admin/api/version", s.withAdminAuth(s.handleAdminVersion))
 
@@ -274,6 +279,9 @@ func (s *Server) statusPayload() map[string]any {
 		"canary_age_sec": canaryAge,
 		"canary_model":   canaryModel,
 		"canary_error":   canaryErr,
+		// exits_failed = 出口预检明确失败的出口数（>0 说明有账号在沿用全局出口）。
+		// 2026-12-25 起 /admin/api/exits 是它的详细版（含每条的原因）。
+		"exits_failed": s.ProxyExitsFailed(),
 	}
 }
 

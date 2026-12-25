@@ -3,11 +3,18 @@
 
 判定与替换的口径（都是踩坑换来的）：
 
-- curl 直筛 != 网关实拿：共享住宅隧道每次新连接的出口 IP 都可能不同，所以
-  「出口是否可用」只能走网关自己的路径验（admin checkin 单号）。
-- 死出口要两个号都失败、且错误属于出口类（not_available / 超时 / 无响应）。
-  失败是「直连撞 DNS 污染」（dial tcp 31.13/108.160/173.252...）时先等一轮再探，
-  因为那是出口探测没通过时的兜底直连，不一定是出口坏。
+- 出口的真相只有网关自己知道（它才做 CONNECT + 一次真实 GET 到上游）。
+  所以判活的第一事实是网关的出口预检（`GET/POST /admin/api/exits`），
+  **不是**账号 checkin 成功与否：预检失败的专属出口按设计会「沿用全局出口」，
+  账号照样 200 —— 2026-12-25 Oxylabs 过期（CONNECT 407）时 13 条出口全报
+  「活 / 无需替换」，4 条死出口就这样静静地留在池里，那 4 个号一直在走兜底。
+- 强制重探（`{"action":"probe"}`）跳过网关 10 分钟的预检缓存：刚 rotate / 刚换
+  候选必须立刻拿到新结论，等 TTL 会把判断带偏。
+- 网关没有 /admin/api/exits（旧版本 / 回滚）时自动退回账号 checkin 判活，行为与旧版一致。
+- 全池预检都失败时先确认「全局兜底路径」还通（有账号 checkin 成功）才动池子：
+  否则是网络 / 上游整体故障，替换只会把能用的池子清空。
+- 账号侧仍按旧口径细分：VPN 被拒待定、非出口类错误（账号 / 上游业务）不动、
+  「直连撞 DNS 污染」（dial tcp 31.13/108.160/173.252...）等一轮再探。
 - 替换顺序：先 rotate-exit（免费、不动池文件）→ 再新建候选（上限 CREATE_TRIES）
   → 都不成，就把这些号挪到现有最闲出口，死出口留到下轮，不影响服务。
 - 改的是 PROXY_POOL_FILE（线上 /data/deepaicode2api.pool-v3.txt，mtime 热重载），不重启、不中断在途请求。
@@ -111,6 +118,40 @@ def admin(path, body):
         ],
         250,
     )
+
+
+def admin_get(path, timeout=70):
+    return sh(
+        [
+            "curl", "-sS", "-m", str(timeout - 10),
+            "-H", "X-Admin-Password: " + envval("DEEPAI2API_ADMIN_PASSWORD"),
+            GW + path,
+        ],
+        timeout,
+    )
+
+
+def exit_snapshot(force_label=None, force=False):
+    """网关的出口预检事实：{出口键: {"proxy","ok","err","age_sec"}}。
+
+    出口键是归一化的 host:port（网关 proxy.EgressKey），与本文件 ekey() 同一个键。
+    force=True 让网关立刻重探（跳过 10 分钟缓存）；force_label 指定只探一条。
+    网关没这个端点（旧版 / 回滚）或读不到时返回 None —— 调用方据此退回旧口径。
+    """
+    if force:
+        body = {"action": "probe"}
+        if force_label:
+            body["proxy"] = force_label
+        raw = admin("/admin/api/exits", body)
+    else:
+        raw = admin_get("/admin/api/exits")
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(d, dict) or "exits" not in d:
+        return None
+    return {ekey(e.get("proxy")): e for e in (d.get("exits") or []) if e.get("proxy")}
 
 
 def accounts():
@@ -249,14 +290,34 @@ def create_exit(avoid=None):
     return None
 
 
-def probe_settled(aid, tries=4, wait=12):
-    """探一个刚绑上的出口：网关对专属出口有后台预检，预检落缓存前会退直连
-    （本机直连撞 DNS 污染 → dial tcp 超时），所以第一次失败不能当结论。"""
+def probe_settled(aid, label=None, tries=4, wait=12):
+    """探一个刚绑上 / 刚 rotate 的出口：网关的出口预检 + 账号 checkin 两边都要通。
+
+    两个条件缺一不可：
+      - 只有账号通 → 那是网关兜底全局出口走通的，出口本身可能 407 / 隧道不通；
+      - 只有预检通 → 账号还没预热（预检落缓存前退直连，撞 DNS 污染 → dial tcp
+        超时），下一轮再看。
+    每次迭代都**强制重探**（跳过 10 分钟 TTL）：刚换的候选 / 刚 rotate 的出口
+    缓存里还是旧结论（甚至没结论）。网关没 /admin/api/exits 时退回只判账号。
+    """
     err = ""
+    use_exit_api = label is not None
     for i in range(tries):
-        ok, err = probe_account(aid)
+        if use_exit_api:
+            snap = exit_snapshot(force_label=label, force=True)
+            if snap is None:
+                use_exit_api = False  # 旧版网关：退回旧口径
+            else:
+                st = snap.get(ekey(label))
+                if st is None or not st.get("ok"):
+                    err = "出口预检: " + ((st or {}).get("err") or "无结论")
+                    if i + 1 < tries:
+                        time.sleep(wait)
+                    continue
+        ok, e = probe_account(aid)
         if ok:
             return True, ""
+        err = e
         if i + 1 < tries:
             time.sleep(wait)
     return False, err
@@ -270,7 +331,9 @@ def try_replace(url, ids):
         for i in range(ROTATE_TRIES):
             ur_api("/network/proxy/rotate-exit", {"client_id": urls_by_exit[0][0]})
             time.sleep(5)
-            ok, err = probe_account(ids[0])
+            # rotate 后必须强制重探：网关缓存里还留着 rotate 前的失败结论，
+            # 只看账号 checkin 更糟 —— 它会兜底全局出口，永远报成功。
+            ok, err = probe_settled(ids[0], url, tries=2, wait=8)
             if ok:
                 log("    rotate 后复活", short(url))
                 return True
@@ -282,8 +345,8 @@ def try_replace(url, ids):
         pool = read_pool()
         if new_url not in pool:
             write_pool(pool + [new_url])
-        admin("/admin/api/accounts", {"action": "assign-proxy", "id": ids[0], "reassign": True})
-        ok, err = probe_settled(ids[0])
+        admin("/admin/api/accounts", {"action": "assign-proxy", "id": ids[0], "reassign": True, "proxy": new_url})
+        ok, err = probe_settled(ids[0], new_url)
         if ok:
             kept = [u for u in read_pool() if ekey(u) != ekey(url)]
             if new_url not in kept:
@@ -350,8 +413,8 @@ def topup(by_exit):
     if donor is None:
         log("  增补了出口但没有号可验")
         return
-    admin("/admin/api/accounts", {"action": "assign-proxy", "id": donor, "reassign": True})
-    ok, err = probe_settled(donor)
+    admin("/admin/api/accounts", {"action": "assign-proxy", "id": donor, "reassign": True, "proxy": new_url})
+    ok, err = probe_settled(donor, new_url)
     if ok:
         log("  增补成功", short(new_url))
         return
@@ -423,31 +486,98 @@ def vpn_to_replace(vpn, alive, pool_size):
     return []
 
 
+def exit_is_dead(state):
+    """网关预检明确失败 → 这条出口死了。state None（没探过 / 旧网关）不算死。"""
+    return bool(state) and not state.get("ok")
+
+
+def account_verdict(fails):
+    """账号 checkin 失败串的分类（纯逻辑）：vpn / suspect / fallback / dead。"""
+    if not fails:
+        return "ok"
+    # VPN 拒结是出口级的（2026-12-10 实测：同一条出口上两个号都回这句，
+    # 别的出口上的号 200）；但它拿不到错误码，只能按文案认。
+    if all(is_vpn_error(e) for e in fails):
+        return "vpn"
+    if not all(any(k in e for k in EXIT_ERRORS) for e in fails):
+        return "suspect"
+    if all(any(k in e for k in FALLBACK_ERRORS) for e in fails):
+        return "fallback"
+    return "dead"
+
+
+def judge_exit(state, fails):
+    """一条出口的最终判定（纯逻辑，selfcheck 覆盖）。返回 (verdict, reason)。
+
+    state 是网关的出口预检结论（None = 没探过 / 旧网关）；fails 是账号 checkin
+    的失败串列表（None = 没探账号，例如无主出口）。
+
+    exit-probe 排在最前，这是 2026-12-25 事故的正解：出口预检失败时**账号
+    checkin 成功也不能算活** —— 那是网关沿用全局出口走通的。
+    """
+    if exit_is_dead(state):
+        return "exit-probe", (state.get("err") or "")
+    if not fails:
+        return "alive", ""
+    kind = account_verdict(fails)
+    if kind == "ok":
+        return "alive", ""
+    return kind, fails[0][:70]
+
+
 def find_dead(pool, by_exit):
+    snap = exit_snapshot()
+    use_exit_api = snap is not None
+    states = snap if snap is not None else {}
+    if not use_exit_api:
+        log("  网关未提供 /admin/api/exits（旧版），按账号 checkin 判活")
     dead, vpn, alive = [], [], 0
     for url in pool:
-        ids = by_exit.get(ekey(url), [])[:2]
-        if not ids:
-            if not curl_ok(url):
-                dead.append(url)
-            continue
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            res = list(ex.map(probe_account, ids))
-        fails = [e for ok, e in res if not ok]
-        if not fails:
+        label = ekey(url)
+        ids = by_exit.get(label, [])[:2]
+        st = states.get(label)
+        if use_exit_api and st is None:
+            # 没有预检结论（从未被探测 / 出口还没分给账号）：让网关立刻探一次。
+            # 不这么做，无主出口在容器里永远「活」（旧版 curl_ok 没有 /root/.sk
+            # 时直接返回 True）。
+            fresh = exit_snapshot(force_label=label, force=True)
+            if fresh is None:
+                use_exit_api = False
+            else:
+                states.update(fresh)
+                st = fresh.get(label)
+        fails = None
+        if not exit_is_dead(st):
+            if not ids:
+                # 无主出口：只认出口预检（有结论才算活）
+                verdict, why = judge_exit(st, None)
+                if verdict == "alive":
+                    log("  活", short(url))
+                    alive += 1
+                else:
+                    log("  死（无预检结论）", short(url))
+                    dead.append(url)
+                continue
+            with ThreadPoolExecutor(max_workers=2) as ex:
+                res = list(ex.map(probe_account, ids))
+            fails = [e for ok, e in res if not ok]
+        verdict, why = judge_exit(st, fails)
+        if verdict == "alive":
             log("  活", short(url))
             alive += 1
             continue
-                # VPN 拒结是出口级的（2026-12-10 实测：同一条出口上两个号都回这句，
-        # 别的出口上的号 200）；但它拿不到错误码，只能按文案认。
-        if all(is_vpn_error(e) for e in fails):
+        if verdict == "exit-probe":
+            log("  死（出口预检）", short(url), why[:70])
+            dead.append(url)
+            continue
+        if verdict == "vpn":
             vpn.append(url)
             log("  VPN 被拒（待定）", short(url))
             continue
-        if not all(any(k in e for k in EXIT_ERRORS) for e in fails):
-            log("  可疑（非出口错误，不动）", short(url), fails[0][:60])
+        if verdict == "suspect":
+            log("  可疑（非出口错误，不动）", short(url), why[:60])
             continue
-        if all(any(k in e for k in FALLBACK_ERRORS) for e in fails):
+        if verdict == "fallback":
             log("  直连兜底失败，等 20s 复探", short(url))
             time.sleep(20)
             with ThreadPoolExecutor(max_workers=2) as ex:
@@ -457,7 +587,19 @@ def find_dead(pool, by_exit):
                 alive += 1
                 continue
         dead.append(url)
-        log("  死", short(url), fails[0][:70])
+        log("  死", short(url), why[:70])
+
+    # 全池出口预检都失败时先确认「全局兜底路径」还通：有账号 checkin 成功才说明
+    # 是出口自己坏了；兜底也不通更像整体网络 / 上游故障，此时动池子只会把能用的
+    # 出口全清掉（自愈循环反而制造事故）。
+    probe_dead = [u for u in dead if exit_is_dead(states.get(ekey(u)))]
+    if use_exit_api and dead and alive == 0 and len(probe_dead) == len(dead):
+        ids = [aid for u in dead for aid in by_exit.get(ekey(u), [])[:1]]
+        if not ids or not any(probe_account(aid)[0] for aid in ids[:3]):
+            log("  全池出口预检失败且兜底也不通，疑似整体故障，本轮不动")
+            return []
+        log("  全池出口预检失败（全局兜底可用），按死出口处理")
+
     # 全池同时被判 VPN 多半是账号级封禁，此时 rotate / 换出口都是白花时间，
     # 所以只有至少一条别的出口活着（或池子里就这一条，不换就彻底没服务）时，
     # 才把 VPN 被拒的出口当死出口替换。
@@ -490,6 +632,30 @@ def selfcheck():
     assert vpn_to_replace([a], alive=1, pool_size=3) == [a]
     assert vpn_to_replace([a, b], alive=0, pool_size=2) == []
     assert vpn_to_replace([], alive=2, pool_size=2) == []
+
+    # --- 出口预检优先（2026-12-25 Oxylabs 407 过期：账号能走兜底，出口是死的） ---
+    ok_st = {"proxy": "198.65.8.40:6997", "ok": True, "err": ""}
+    bad_st = {"proxy": "isp.oxylabs.io:8001", "ok": False,
+              "err": "proxy: CONNECT 被拒（HTTP/1.1 407 Unauthorized）"}
+    assert exit_is_dead(bad_st) and not exit_is_dead(ok_st) and not exit_is_dead(None)
+    # 事故正解：账号 checkin 成功（经兜底）不能推翻出口预检失败
+    assert judge_exit(bad_st, [])[0] == "exit-probe", judge_exit(bad_st, [])
+    assert judge_exit(bad_st, None)[0] == "exit-probe"
+    assert "407" in judge_exit(bad_st, [])[1]
+    # 预检通过 + 账号全成功 = 真活
+    assert judge_exit(ok_st, [])[0] == "alive"
+    # 无主出口：有 ok 结论才算活；没结论（旧网关）沿用旧口径「活」
+    assert judge_exit(ok_st, None)[0] == "alive"
+    assert judge_exit(None, None)[0] == "alive"
+    # 预检通过但账号失败：按账号侧细分，不动出口
+    assert judge_exit(ok_st, [msg])[0] == "vpn"
+    assert judge_exit(ok_st, ["上游 401 Unauthorized"])[0] == "suspect"
+    assert judge_exit(ok_st, ["dial tcp 31.13.1.1:443: connect: connection refused"])[0] == "fallback"
+    assert judge_exit(ok_st, ["not_available"])[0] == "dead"
+    # 旧网关（无预检结论）时账号侧判据不变
+    assert judge_exit(None, ["not_available"])[0] == "dead"
+    assert judge_exit(None, ["unexpected EOF"])[0] == "dead"
+    assert judge_exit(None, ["上游 401 Unauthorized"])[0] == "suspect"
     print("pool-heal selfcheck OK")
 
 

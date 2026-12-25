@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -95,8 +96,21 @@ const (
 )
 
 type probeEntry struct {
-	ok bool
-	at time.Time
+	ok  bool
+	at  time.Time
+	err string // 失败原因（成功时为空）：预检失败是「出口坏了」的唯一事实来源
+}
+
+// exitState 是一条出口预检结论的对外快照。
+//
+// Proxy 是归一化的 host:port（proxy.EgressKey），绝不含凭据：这是与
+// pool-heal 等外部消费方对账用的键。AgeSec 让调用方自己判断这份结论是否
+// 已经过时（要不要强制重探）。
+type exitState struct {
+	Proxy  string `json:"proxy"`
+	OK     bool   `json:"ok"`
+	Err    string `json:"err,omitempty"`
+	AgeSec int64  `json:"age_sec"`
 }
 
 // exitProber 缓存出口可用性预检结论并做在途去重（零值可用）。
@@ -126,14 +140,80 @@ func (p *exitProber) check(key string) (usable, startProbe bool) {
 	return seen && e.ok, false
 }
 
-func (p *exitProber) record(key string, ok bool) {
+func (p *exitProber) record(key string, ok bool, err error) {
 	p.mu.Lock()
 	if p.entries == nil {
 		p.entries = map[string]probeEntry{}
 	}
-	p.entries[key] = probeEntry{ok: ok, at: time.Now()}
+	e := probeEntry{ok: ok, at: time.Now()}
+	if err != nil {
+		e.err = truncateRunes(err.Error(), 200)
+	}
+	p.entries[key] = e
 	delete(p.inflight, key)
 	p.mu.Unlock()
+}
+
+// state 返回一条出口的最新预检结论（未探过时 ok=false）。
+func (p *exitProber) state(key string) (exitState, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, seen := p.entries[key]
+	if !seen {
+		return exitState{}, false
+	}
+	return e.view(key), true
+}
+
+// view 把缓存条目转成对外快照（Proxy 用归一化的 EgressKey，绝不带凭据）。
+func (e probeEntry) view(key string) exitState {
+	age := int64(time.Since(e.at).Seconds())
+	if age < 0 {
+		age = 0
+	}
+	return exitState{Proxy: proxy.EgressKey(key), OK: e.ok, Err: e.err, AgeSec: age}
+}
+
+// snapshot 是全部已探测出口的快照，按 Proxy 升序（输出稳定，便于对账与测试）。
+func (p *exitProber) snapshot() []exitState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]exitState, 0, len(p.entries))
+	for k, e := range p.entries {
+		out = append(out, e.view(k))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Proxy != out[j].Proxy {
+			return out[i].Proxy < out[j].Proxy
+		}
+		return out[i].OK && !out[j].OK
+	})
+	return out
+}
+
+// keys 返回已探测过的出口原始串（副本）。
+func (p *exitProber) keys() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]string, 0, len(p.entries))
+	for k := range p.entries {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// failureCount 返回预检失败的出口数。
+func (p *exitProber) failureCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := 0
+	for _, e := range p.entries {
+		if !e.ok {
+			n++
+		}
+	}
+	return n
 }
 
 // proxyUsable 报告账号的专属出口当前是否可用（带缓存与后台探测）。
@@ -158,17 +238,30 @@ func (s *Server) proxyUsable(acct *deepai.Account) bool {
 //     没有被上游 WAF 拦。2026-11-22 踩过：6 条新出口 CONNECT 全通，其中 3 条
 //     一请求就 `403 <html>nginx/1.24.0`，只有发真请求才能分辨。
 func (s *Server) probeProxy(key string) {
-	target := s.upstreamTarget()
 	ctx, cancel := context.WithTimeout(context.Background(), proxyProbeTimeout)
 	defer cancel()
-	err := s.probeExit(ctx, key)
+	_ = s.probeExitNow(ctx, key)
+}
+
+// probeExitNow 跑一次预检、落缓存并记日志（后台续检与强制重探共用这一份）。
+func (s *Server) probeExitNow(ctx context.Context, key string) error {
+	err := s.runProbe(ctx, key)
 	s.recordProbeResult(key, err)
 
 	if err != nil {
-		logx.Warn("出口代理探测失败（沿用全局出口）", "proxy", proxy.ProxyLabel(key), "target", target, "err", err.Error())
-		return
+		logx.Warn("出口代理探测失败（沿用全局出口）", "proxy", proxy.ProxyLabel(key), "target", s.upstreamTarget(), "err", err.Error())
+		return err
 	}
 	logx.Info("出口代理可用，已启用专属出口", "proxy", proxy.ProxyLabel(key))
+	return nil
+}
+
+// runProbe 是预检的实际动作（测试可注入 probeExitFn）。
+func (s *Server) runProbe(ctx context.Context, key string) error {
+	if s.probeExitFn != nil {
+		return s.probeExitFn(ctx, key)
+	}
+	return s.probeExit(ctx, key)
 }
 
 // recordProbeResult 落一次预检结论。
@@ -176,11 +269,43 @@ func (s *Server) probeProxy(key string) {
 // 成功时必须顺手清冷却台账：冷却只能被「真实请求成功」解除，而冷却中恰好
 // 不发真实请求，不在这里清就是自我锁死（2026-12-04 线上事故）。
 func (s *Server) recordProbeResult(key string, err error) {
-	s.proxyProbe.record(key, err == nil)
+	s.proxyProbe.record(key, err == nil, err)
 	if err != nil || s.proxyHealth == nil {
 		return
 	}
 	s.proxyHealth.Report(key, true)
+}
+
+// forceProbeExit 立刻同步预检一条出口（跳过 10 分钟缓存）。
+//
+// 与后台续检的唯一区别：不等 TTL、不看缓存。用途是「运维 / 自愈刚改完出口，
+// 马上要知道新结论」（换凭据、rotate-exit、换新候选）—— 等缓存到期会把这期间的
+// 所有判断带偏（2026-12-25 之前 pool-heal 就分不清“探不了”与“没探”）。
+func (s *Server) forceProbeExit(ctx context.Context, key string) error {
+	return s.probeExitNow(ctx, key)
+}
+
+// ProxyExitsFailed 返回预检明确失败的出口数（状态页 / 概览用）。
+//
+// >0 就说明有账号正在「沿用全局出口」跑——流量还能走，但它的专属出口已经坏
+// 了（凭据过期 / 隧道不通 / 被上游 WAF 拦），等自愈循环替换。
+func (s *Server) ProxyExitsFailed() int {
+	if s == nil {
+		return 0
+	}
+	return s.proxyProbe.failureCount()
+}
+
+// exitStates 是全部已探测出口的对外快照（按 Proxy 排序，凭据不外泄）。
+func (s *Server) exitStates() []exitState {
+	if s == nil {
+		return []exitState{}
+	}
+	out := s.proxyProbe.snapshot()
+	if out == nil {
+		out = []exitState{}
+	}
+	return out
 }
 
 // probeExit 是出口预检的两步组合：隧道探测（CONNECT / SOCKS5）+ 一次真实 GET。

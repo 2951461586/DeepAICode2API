@@ -48,7 +48,7 @@ func TestRuntimeConfigIsPulled(t *testing.T) {
 
 	// 真正缓存出来的独立代理客户端通过 applyLane 写设置后即可拉取新车道，不依赖推送 SetLane。
 	const exit = "http://127.0.0.1:9"
-	s.proxyProbe.record(exit, true)
+	s.proxyProbe.record(exit, true, nil)
 	pc := s.clientFor(acct)
 	if pc == s.Up || pc.Proxy != exit {
 		t.Fatalf("期望独立代理客户端，实际 %+v", pc)

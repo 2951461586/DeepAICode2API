@@ -134,7 +134,7 @@ func TestProvenExitBeatsCooldown(t *testing.T) {
 	key := proxyKey(acct)
 
 	// 预检通过过一次（缓存 10 min 内有效），随后真实请求失败让它进冷却。
-	s.proxyProbe.record(key, true)
+	s.proxyProbe.record(key, true, nil)
 	s.noteProxyResult(acct, false)
 	if !s.proxyCooling(acct) {
 		t.Fatal("前置条件：出口应在冷却中")
@@ -178,7 +178,7 @@ func TestExitProberStaleWhileRevalidate(t *testing.T) {
 	}
 
 	// 2. 预检通过后模拟 TTL 过期：拉起后台续检，同时继续放行。
-	p.record(key, true)
+	p.record(key, true, nil)
 	p.mu.Lock()
 	p.entries[key] = probeEntry{ok: true, at: time.Now().Add(-proxyProbeTTL - time.Second)}
 	p.mu.Unlock()
@@ -191,7 +191,7 @@ func TestExitProberStaleWhileRevalidate(t *testing.T) {
 	}
 
 	// 3. 后台续检明确失败后，立即撤销放行。
-	p.record(key, false)
+	p.record(key, false, errors.New("probe failed"))
 	if usable, start := p.check(key); usable || start {
 		t.Fatalf("续检失败缓存期内 = (%v, %v)，期望 (false, false)", usable, start)
 	}
@@ -247,8 +247,8 @@ func TestProxyClientCachePrunesRetiredExits(t *testing.T) {
 	if !s.Store.UpdateAccount("acc-1", func(a *deepai.Account) { a.Proxy = exitA }) {
 		t.Fatal("设置 acc-1 代理失败")
 	}
-	s.proxyProbe.record(exitA, true)
-	s.proxyProbe.record(exitB, true)
+	s.proxyProbe.record(exitA, true, nil)
+	s.proxyProbe.record(exitB, true, nil)
 
 	cA := s.clientFor(s.Store.Account("acc-1"))
 	cB := s.clientFor(s.Store.Account("acc-2"))

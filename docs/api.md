@@ -137,6 +137,8 @@ export ANTHROPIC_MODEL=glm-5.3-flash
 | POST | `/admin/api/login/start` | 发起浏览器登录，返回 `session_id` / `port` / `loopback` / `expires_in` |
 | POST | `/admin/api/login/poll` | 轮询登录结果（本机回调自动收，`status=pending\|ok\|error\|expired`） |
 | POST | `/admin/api/login/callback` | **粘贴回调 URL 完成登录**（`{session_id, callback}`）。Docker / 远程部署必用：浏览器落在 `127.0.0.1:<port>/auth-callback?code=…&state=…` 打不开时，把地址栏完整 URL 粘回来即可 |
+| GET | `/admin/api/exits` | 出口预检事实：`{exits:[{proxy,ok,err,age_sec}],failed}`（`proxy` 是归一化 `host:port`，不含凭据）。预检失败的出口会被网关「沿用全局出口」兜底，所以判出口死活看这里，不看账号 checkin |
+| POST | `/admin/api/exits` | `{"action":"probe","proxy":"host:port"}` 立刻重探一条；不传 `proxy` 探全部已知出口（账号在用 / 已探测 / 代理池里的）。强制重探跳过 10 分钟预检缓存，返回新快照 |
 
 #### 已下线的端点：`/admin/api/state`
 
@@ -162,7 +164,7 @@ curl -s -H "X-Admin-Password: $DEEPAI2API_ADMIN_PASSWORD"      'http://127.0.0.1
 | --- | --- |
 | `/` | 内嵌单页控制台（无外部依赖） |
 | `/ping` | `pong` |
-| `/health` | 账号 / 模型 / 机器指纹摘要；`ready` / `degraded` / `blocked` 三个计数（口径见 [pool.md](pool.md) §6.4 末段）；`encrypted` = 磁盘上已密文、`master_key_set` = 已配主密钥（两者都 false 就是「上游 Key 明文落盘」）；`canary_*` 见下 |
+| `/health` | 账号 / 模型 / 机器指纹摘要；`ready` / `degraded` / `blocked` 三个计数（口径见 [pool.md](pool.md) §6.4 末段）；`encrypted` = 磁盘上已密文、`master_key_set` = 已配主密钥（两者都 false 就是「上游 Key 明文落盘」）；`exits_failed` = 出口预检失败的出口数（>0 说明有账号在沿用全局出口，详见 `GET /admin/api/exits`）；`canary_*` 见下 |
 | `/metrics` | Prometheus 文本格式指标（与 `/admin/api/*` 同级鉴权）：请求量/状态码分类、**分端点延迟直方图**、**签到耗时/阻塞/超时**、**上游错误码分布**、**形状兜底次数**、在途请求、号池分布、goroutine/堆 |
 | `/admin/api/version` | 当前版本 + 最新 release 比对（服务端代查 GitHub，缓存 6h；离线时只回当前版本，不影响控制台） |
 | `/admin/api/*` | 账号、密钥、日志、统计、设置、配额、登录 |
