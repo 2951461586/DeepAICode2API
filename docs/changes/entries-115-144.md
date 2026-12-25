@@ -1259,5 +1259,12 @@ checkin 结果带 `exit`）；`internal/proxy/proxy_test.go`（EgressKey 跨形�
 本机对线上 v0.3.18（尚无新端点）跑了一轮 pool-heal（临时池文件）：日志
 `网关未提供 /admin/api/exits（旧版），按账号 checkin 判活` → 13 条全活 → `无需替换`，池文件未改。
 
-**部署**：tag `v0.3.19`（新端点 + pool-heal 新脚本进镜像）；上线后对线上跑一轮 pool-heal 实测
-`/admin/api/exits` 路径。
+**发布与部署（2026-12-25，tag `v0.3.19`）**：
+- 提交 `b68ef4a` → tag `v0.3.19` 推送，CI 与 image.yml 均成功（digest
+  `sha256:c8edf49a48e0…52c3792d`）；`sh scripts/deploy-altare.sh v0.3.19` 上线。
+- 上线复核：`/healthz` `version=v0.3.19`、`exits_failed=0`、13 账号 / ready=11 /
+  degraded=0 / canary_ok=true / lane_drift=0；`GET /admin/api/exits` 10 条出口全 `ok`
+  （凭据未进响应）；`POST {"action":"probe","proxy":"198.65.8.40:6997"}` 1.5s 返回新快照
+  （日志 `出口代理可用`），未知出口 `169.254.169.254:80` 回 400；容器内 `[pool-heal]`
+  01:12 首轮走新路径 `池 10 账号 13 出口 10` 全活 `无需替换`；本机再跑一轮 pool-heal
+  （临时池文件）池文件零改动；`audit.py` 8 项 0 FAIL / 2 WARN（同前）。
