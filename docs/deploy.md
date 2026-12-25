@@ -159,16 +159,16 @@ altr logs deepaicode2api --since 10m       # 应用日志 + [mihomo] 启动日�
 ```
 
 **出口池自愈（容器内后台循环，无 systemd）**：镜像已内置 `pool-heal.py`（带 Python3 + curl）。
-配置 `PROXY_POOL_FILE=/data/deepaicode2api.pool-v2.txt` 与 `UR_API_KEY` 后，入口脚本会在启动网关前
+配置 `PROXY_POOL_FILE=/data/deepaicode2api.pool-v3.txt` 与 `UR_API_KEY` 后，入口脚本会在启动网关前
 起一个后台循环：首轮延迟 `POOL_HEAL_INITIAL_DELAY`（默认 120s），之后每 `POOL_HEAL_INTERVAL`
 （默认 1800s）执行一轮；日志以 `[pool-heal]` 前缀输出到 `altr logs`。首次启动若池文件不存在，
 入口脚本会把现有 `PROXY_POOL` 按逗号/换行播种到池文件，然后 `unset PROXY_POOL` 让网关只读
-`PROXY_POOL_FILE`（mtime 热重载，改池不重启）。`POOL_TARGET` 设为目标出口数下限（当前线上 8；池文件现有 13 条出口：4 Oxylabs + 4 UR + 5 条带认证 SOCKS5，超过目标不增补）。
+`PROXY_POOL_FILE`（mtime 热重载，改池不重启）。`POOL_TARGET` 设为目标出口数下限（当前线上 8；池文件现有 10 条出口：5 条 UR + 5 条带认证 SOCKS5；2026-12-25 起去掉已过期的 4 条 Oxylabs，新增 `socks5://198.65.8.40:6997`，超过目标不增补）。
 旧 VM 的 `deepaicode2api-poolheal.timer` 不再需要，且旧 VM 侧 timer 单元与池自愈残留文件已清理。
 
 ```bash
 altr docker env set deepaicode2api \
-  PROXY_POOL_FILE=/data/deepaicode2api.pool-v2.txt \
+  PROXY_POOL_FILE=/data/deepaicode2api.pool-v3.txt \
   UR_API_KEY=… POOL_TARGET=8
 ```
 

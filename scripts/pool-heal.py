@@ -10,7 +10,7 @@
   因为那是出口探测没通过时的兜底直连，不一定是出口坏。
 - 替换顺序：先 rotate-exit（免费、不动池文件）→ 再新建候选（上限 CREATE_TRIES）
   → 都不成，就把这些号挪到现有最闲出口，死出口留到下轮，不影响服务。
-- 改的是 PROXY_POOL_FILE（线上 /data/deepaicode2api.pool-v2.txt，mtime 热重载），不重启、不中断在途请求。
+- 改的是 PROXY_POOL_FILE（线上 /data/deepaicode2api.pool-v3.txt，mtime 热重载），不重启、不中断在途请求。
 """
 
 import json

@@ -1176,3 +1176,39 @@ Altare 迁移已停用，容器内没有定时自愈；出口池变更仍靠改�
 - 跟进提交：`docs: 目录 C→D 复核 + v0.3.18 上线记录`。`scripts/audit.py` 部署后复核 8 项
   0 FAIL / 2 WARN（logs 窗口 200 1735 / 400 189 / 502 65 / 499 10 / 403 1）；
   `scripts/drift-check.sh`（带 `GATEWAY_KEY`，默认地址已改）客户端 0.3.61 与目录 D 均零漂移。
+
+## 142. 2026-12-25 例行扫描（零漂移）+ Oxylabs 出口过期换池 `pool-v3`
+
+**扫描结果（线上 v0.3.18 / HEAD b4c60d4，2026-12-25 00:16Z–00:45Z）**：
+
+1. **客户端 / 协议面零漂移**：`latest.yml` 仍 `0.3.61`（sha512 `19nM+YHY…`）＝ `AppVersion`；
+   `lane=10 / lane_compiled=10 / lane_upstream=10 / lane_drift=0`、`canary_ok=true`。
+2. **目录零漂移**：线上 39 条 / 4 免费 / 35 付费 / 默认 `nemotron-3.5-lightning-free`（D 变体），
+   `drift-check.sh` 带 `GATEWAY_KEY` 双项一致。`go test ./...` 全绿、`lint.sh --no-test` 通过。
+3. **线上运行 / 代理池事件**：`audit.py` 8 项 0 FAIL / 2 WARN（`model_not_found` 10、`dup_body_400` 7）。
+   00:25Z 起 4 条 Oxylabs 出口（`isp.oxylabs.io:8001–8004`）CONNECT 返回 **HTTP 407**（套餐已过期，
+   本机直连同样 407 `Basic realm="Oxylabs"`）：网关按设计「沿用全局出口」，该 4 个号（`laoda0226` /
+   `lilimingming2233` / `lizi451203` / `migueladorno236`）的 `GET /deepai_code/theos` 随即 401、余额读 0。
+   `pool-heal` 仍报 13 条全 `活` —— liveness 走网关 admin checkin，出口预检失败后兜底全局出口成功，
+   出口被判活（**盲区**：407 这类出口认证失败在自愈循环里不可见）。
+4. **请求侧**：近 7.7h 724 条 200 466 / 502 220 / 400 26 / 499 6 / 504 4 / 408 2；502 中 222 条是
+   `deepseek-v4.1-flash` 流式（unexpected EOF 138 + 上游 2m 无首字节 81），集中在 12-24 23:00Z–12-25 00:30Z、
+   单客户端 `AsyncOpenAI/Python 2.37.0` 的万级 body、分散 11 个账号 → 上游长流式行为；
+   400 里 15 条 body cap + `nemotron-3.5-lightning-free` `not available on this endpoint` 10 条
+   （`/responses` 4 条全挂、`/messages` 6 条，其余 13 条成功 → `/v1/responses` 不认该默认模型）。
+
+**处置（配置层面，无代码改动）**：
+
+- 新池 = 5 UR + 5 条带认证 SOCKS5（**去掉 4 条过期 Oxylabs，新增 `socks5://…@198.65.8.40:6997`**）。
+  池文件内没有 API 可写（`files put` 到不了 `/data`、容器无 exec），按入口脚本的播种路径换文件：
+  `altr docker env set deepaicode2api PROXY_POOL=<10 条> PROXY_POOL_FILE=/data/deepaicode2api.pool-v3.txt`
+  → 重启播种（`[pool] seeded /data/deepaicode2api.pool-v3.txt`），旧的 `pool-v2.txt` 留在 `/data` 无人引用。
+- 4 个失效出口上的号用 `assign-proxy` 显式重分配（`reassign:true` + `proxy`，避免 least-used 连点同一条）：
+  `laoda0226` → 新 SOCKS5 `198.65.8.40:6997`、`lilimingming2233` → `204.143.92.36:5599`、
+  `lizi451203` → `204.143.92.39:5599`、`migueladorno236` → `06h8phs25…:7143`。
+- 复核：`/healthz` 13 账号 / 10 出口 / `ready=11` / degraded=0 / blocked=0 / quota_fresh=13 /
+  canary_ok=true / lane_drift=0；`[pool-heal]` 00:41 首轮 `池 10 账号 13 出口 10` 全 `活`、`无需替换`；
+  4 个号余额复探回到上游真实值（45/45/33；`migueladorno236` 上游 checkin 自身报 0）。
+
+**遗留**：① `pool-heal` 对「代理层 407 但网关兜底全局出口成功」的出口判活盲区未修（本轮未动代码）；
+② 13 号对 10 出口，3 条出口各带 2 个号（冗余比之前薄）；③ `/v1/responses` 上的 nemotron 400 未处理。
