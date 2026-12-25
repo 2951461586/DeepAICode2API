@@ -1329,3 +1329,21 @@ checkin 结果带 `exit`）；`internal/proxy/proxy_test.go`（EgressKey 跨形�
 - 重启复核：/data 保留 —— `zupxzenogljb` 仍 `enabled=false`；10 条出口预检全 ok；
   `[pool-heal]` 09:14Z 轮死 1 条出口（`your.com` 一个）→ rotate 后复活；账号 ready=9 / degraded=0 / blocked=0；
   重启后 `quota_fresh` 在一段时间内为 0（额度快照需重新探测，未影响 ready）。
+
+**续（同日，tag `v0.3.21`）：修 P2-7 根因 + `fallback_model` 改回空**
+
+- **根因**（v0.3.20 重启后 canary 红）：`modelhealth.go` 的 `modelAvail` 要求「5 分钟窗口内
+  2 次失败」才把模型记进 10 分钟不可用窗口；canary 每 15 分钟才一轮、每次只贡献 1 次失败，
+  计数窗口早已过期 → 永远凑不够 2 次 → 默认模型不降级、`canary_ok` 永远 false。
+  且 TTL 10 分钟 < canary 15 分钟周期，就算记上了也会在下一轮自检前悄悄过期。
+- **改动**（`internal/server/modelhealth.go`）：`not available on this endpoint` 这类确定性拒绝
+  **一次即事实**（删掉 5 分钟 / 2 次失败观察窗口与 `firstFail` / `fails` 字段）；
+  不可用 TTL 10 分钟 → **45 分钟**（≥ 3 个 canary 周期）；任一次成功（含用户显式调用）仍立刻清零恢复。
+  `defaultModelID` / `canaryModel` 跳过不可用模型的事实驱动降级不变。
+- **测试**（`modelhealth_test.go`）：`TestModelAvailTwoFailsThenUnavailable` →
+  `TestModelAvailOneFailMarksUnavailable`（一次失败即不可用、TTL 内保持 / 过期恢复、
+  TTL > 15 分钟 canary 周期、`noteOK` 立刻清）；`TestModelNotFoundDegradesDefault` 改为单次 400 即断言默认降到 m2。
+- **发布与处置**：`go test ./...` 全绿、`lint.sh --no-test` 通过 → tag `v0.3.21` 上线
+  （`/healthz.version=v0.3.21`）；上游此时已恢复 `nemotron-3.5-lightning-free`（实测 chat 200）→
+  `POST /admin/api/settings {"fallback_model":""}` 改回空，`default_model` 回到目录默认
+  `nemotron-3.5-lightning-free`，canary 通过（`canary_ok=true` / `canary_model=nemotron-3.5-lightning-free`）。

@@ -10,28 +10,25 @@ import (
 	"deepaicode2api/internal/deepai"
 )
 
-func TestModelAvailTwoFailsThenUnavailable(t *testing.T) {
+func TestModelAvailOneFailMarksUnavailable(t *testing.T) {
 	var m modelAvail
 	now := time.Now()
 	m.noteFail("m1", now, "Model 'm1' is not available on this endpoint.")
-	if m.unavailableAt("m1", now) {
-		t.Fatal("单次失败不应标记不可用（避免把偶发抖动当事实）")
+	if !m.unavailableAt("m1", now) {
+		t.Fatal("一次明确的 not available on this endpoint 就应标记不可用（canary 15 分钟才一轮，凑不到 2 次）")
 	}
-	if !m.unavailableAt("m1", now.Add(time.Minute)) {
-		// 第二次失败进入窗口
-		m.noteFail("m1", now.Add(time.Minute), "again")
-		if !m.unavailableAt("m1", now.Add(time.Minute)) {
-			t.Fatal("窗口内第二次失败应标记为不可用")
-		}
-	}
-	if !m.unavailableAt("m1", now.Add(time.Minute+modelUnavailTTL-time.Second)) {
+	if !m.unavailableAt("m1", now.Add(modelUnavailTTL-time.Second)) {
 		t.Fatal("TTL 内应保持不可用")
 	}
-	if m.unavailableAt("m1", now.Add(time.Minute+modelUnavailTTL+time.Second)) {
+	if m.unavailableAt("m1", now.Add(modelUnavailTTL+time.Second)) {
 		t.Fatal("TTL 过期后应自动恢复")
 	}
+	// 2026-12-25：TTL 曾为 10 分钟 < canary 15 分钟周期，事实总在下一轮自检前过期。
+	if modelUnavailTTL <= 15*time.Minute {
+		t.Fatal("TTL 必须大于 canary 的 15 分钟周期")
+	}
 	m.noteOK("m1")
-	if m.unavailableAt("m1", time.Now()) {
+	if m.unavailableAt("m1", now) {
 		t.Fatal("成功一次应立刻清除不可用")
 	}
 }
@@ -51,10 +48,8 @@ func TestModelNotFoundDegradesDefault(t *testing.T) {
 	}, "m1")
 
 	body := `{"model":"m1","messages":[{"role":"user","content":"hi"}]}`
-	for i := 0; i < 2; i++ {
-		if rec := do(t, s, http.MethodPost, "/v1/chat/completions", key, body); rec.Code != http.StatusBadRequest {
-			t.Fatalf("第 %d 次应回传上游 400，实际 %d: %s", i, rec.Code, rec.Body.String())
-		}
+	if rec := do(t, s, http.MethodPost, "/v1/chat/completions", key, body); rec.Code != http.StatusBadRequest {
+		t.Fatalf("应回传上游 400，实际 %d: %s", rec.Code, rec.Body.String())
 	}
 
 	if got := s.defaultModelID(); got != "m2" {

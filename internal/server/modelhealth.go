@@ -19,26 +19,22 @@ import (
 // `subq-savant-1.4` 则确定性不可用。把这类拒绝当普通客户端 400 原样回传，
 // 客户端只能盲重试，默认模型也会一直往不可用的模型上引。
 //
-// 这里把「上游明确说某模型不可用」记成带时效的事实：
-//   - 观察窗口（5m）内连续 2 次失败 → 进入 10 分钟不可用窗口；
-//   - 任一次成功即清零（间歇性模型自己恢复）；
-//   - defaultModelID / canaryModel 选模型时跳过不可用模型 → 事实驱动的自动降级，
-//     不需要改配置，也不持久化（重启后重新观察）。
+// 2026-12-25 再次踩到（v0.3.20 上线后重启，canary 直接红）：原来是「5 分钟内 2 次失败」
+// 才记不可用，而 canary 每 15 分钟才一轮、每次只算 1 次失败——计数窗口早就过期，
+// 永远凑不够 2 次，默认模型不降级、healthz 一直 canary_ok=false。
+// 现在按「明确拒绝即事实」：一次 `not available on this endpoint` 就进不可用窗口，
+// TTL 45 分钟（≥ 3 个 canary 周期，不会在两次自检之间悄悄过期）；
+// 任一次成功（含用户显式调用该模型）立刻清零恢复。
 
 const (
-	// modelUnavailWindow 是失败计数的观察窗口。
-	modelUnavailWindow = 5 * time.Minute
-	// modelUnavailMinFails 是判定不可用所需的窗口内失败次数。
-	modelUnavailMinFails = 2
-	// modelUnavailTTL 是不可用结论的时效。
-	modelUnavailTTL = 10 * time.Minute
+	// modelUnavailTTL 是不可用结论的时效：必须明显大于 canary 的 15 分钟周期，
+	// 否则事实会在下一轮自检前过期，默认模型又被指回坏模型。
+	modelUnavailTTL = 45 * time.Minute
 )
 
 type modelAvailEntry struct {
-	firstFail time.Time
-	fails     int
-	until     time.Time
-	lastErr   string
+	until   time.Time
+	lastErr string
 }
 
 // modelAvail 是进程内的模型可用性事实表（零值可用）。
@@ -48,6 +44,7 @@ type modelAvail struct {
 }
 
 // noteFail 记录一次「上游明确称该模型不可用」。
+// 该错误是确定性的（HTTP 400 + model_not_found），一次即事实，不留观察窗口。
 func (m *modelAvail) noteFail(model string, now time.Time, msg string) {
 	model = strings.TrimSpace(model)
 	if model == "" {
@@ -58,17 +55,7 @@ func (m *modelAvail) noteFail(model string, now time.Time, msg string) {
 	if m.items == nil {
 		m.items = map[string]*modelAvailEntry{}
 	}
-	e := m.items[model]
-	expired := e != nil && !e.until.IsZero() && !now.Before(e.until)
-	if e == nil || expired || now.Sub(e.firstFail) > modelUnavailWindow {
-		e = &modelAvailEntry{firstFail: now}
-		m.items[model] = e
-	}
-	e.fails++
-	e.lastErr = msg
-	if e.fails >= modelUnavailMinFails {
-		e.until = now.Add(modelUnavailTTL)
-	}
+	m.items[model] = &modelAvailEntry{until: now.Add(modelUnavailTTL), lastErr: msg}
 }
 
 // noteOK 在成功一次后清掉记录（包括不可用结论）——间歇性不可用会自己恢复。
@@ -87,7 +74,7 @@ func (m *modelAvail) unavailableAt(model string, now time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e := m.items[model]
-	return e != nil && !e.until.IsZero() && now.Before(e.until)
+	return e != nil && now.Before(e.until)
 }
 
 // snapshot 返回当前处于不可用窗口内的模型（按 ID 排序），供 /healthz 事实展示。
@@ -96,7 +83,7 @@ func (m *modelAvail) snapshot(now time.Time) []string {
 	defer m.mu.Unlock()
 	out := make([]string, 0, len(m.items))
 	for id, e := range m.items {
-		if !e.until.IsZero() && now.Before(e.until) {
+		if now.Before(e.until) {
 			out = append(out, id)
 		}
 	}
