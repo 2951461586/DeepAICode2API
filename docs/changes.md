@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.20 | 144 | 二次扫描（38 条 / `glyph-cluster` 下线 / 计费仍摇）+ 线上停用负余额号 `zupxzenogljb` + `models-diff.py` 漂移分级（结构性 exit 1 / 计费只报告）与 `--sync` 重写 `models.md` + body cap 已拒请求不再打「接近阈值」WARN；上线后发现默认模型 `nemotron-3.5-lightning-free` 被上游全端点 400，先 `fallback_model=flint-v1.1` 临时恢复 canary（根因待修） |
 | v0.3.19 | 143 | 修 pool-heal 判活盲区：出口预检成为网关一等事实（`GET/POST /admin/api/exits`、强制重探跳过 10 分钟 TTL、checkin 结果带 `exit`、healthz `exits_failed`），`pool-heal.py` 判死 / rotate / 新候选复验改按出口预检（旧网关自动回退账号口径；全池预检失败时先确认兜底路径） |
 | v0.3.18 | 141 | 例行扫描（2026-12-23）：客户端 0.3.61 白盒复核（车道仍 10，推理协议面零变更，只跟 `AppVersion` 到 0.3.61；beacon 可选 `ad=`、`X-DeepAI-Code-Surface: cli`、`/deepai_code/device/` 属协议面外）；上游目录稳定到第三变体 C（39 条 17 免费 / 22 付费 / 默认 `glm-5.3-flash`，新增 4 个免费模型）；线上 audit 0 FAIL / 2 WARN、502 3.5%、400 以 176 条 body cap 为主 + 22 条 `model_not_found`；顺手修 `drift-check.sh`/`prefix-churn.mjs` 的默认网关地址（旧的 liziai 域名已下线）；tag `v0.3.18` 上线（digest `4c275844…`，目录此时回 D 变体 4 免费 / 默认 nemotron） |
 | v0.3.17 | 140 | 例行扫描 + 上线：客户端 0.3.60 零漂移；上游目录两份变体交替（A 4 免费/默认 `nemotron-3.5-lightning-free` 为线上当前值；B 13 免费/默认 `glm-5.3-flash` 在 01:36Z/06:40Z 两次出现，07:03Z 重启又回 A），`claude-sonnet-5-5`/`claude-opus-5-5` 名称改 5.6；线上 audit 0 FAIL / 2 WARN、502 5%；tag `v0.3.17` 上线（`pool-heal.py` `short()` 日志脱敏生效：13 出口全活、标签仅 host）；文档同步 `models.md`/`limitations`/`api.md`/README |

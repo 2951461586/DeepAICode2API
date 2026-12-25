@@ -1309,4 +1309,23 @@ checkin 结果带 `exit`）；`internal/proxy/proxy_test.go`（EgressKey 跨形�
 
 **测试**：`models-diff.py --selfcheck` OK；`go test ./...` 全绿；`sh scripts/lint.sh --no-test` 通过
 （pool-heal + models-diff 两个 selfcheck、前端冒烟）。`models-diff.py` 对 08:44Z 快照与同步后的文档零差异。
-**未上线**：`reqlog.go` 改动需随下一个 tag（v0.3.20 或之后）；`models-diff.py` / `drift-check.sh` 是脚本，CI 直接生效。
+
+**发布与部署（2026-12-25，tag `v0.3.20`）**：
+
+- 提交 `15b5bc4` → tag `v0.3.20` 推送，image.yml 成功（digest `sha256:eef60c1f1d92…0cf6f`）；
+  `sh scripts/deploy-altare.sh v0.3.20` 上线（`/healthz.version=v0.3.20`、`lane_drift=0`、`exits_failed=0`）。
+- **上线后新发现：默认模型 `nemotron-3.5-lightning-free` 被上游全端点拒绝**
+  （`Model 'nemotron-3.5-lightning-free' is not available on this endpoint.`，chat / messages / responses
+  实测均 400）—— 重启后进程内 `modelAvail` 事实表为空，canary 选了默认模型直接失败，`canary_ok=false`、
+  `audit.py` 1 FAIL。而事实表的阈值是「5 分钟内 2 次失败才进入 10 分钟不可用窗口」，
+  canary 机15 分钟一次、永远凑不到 2 次 → 不会自己降级（这是扫描里 P2-7 的同一根因，本轮未改代码）。
+- **临时处置（配置）**：`POST /admin/api/settings {"fallback_model":"flint-v1.1"}` —— 实测
+  `flint-v1.1` / `beam-contributor` 在当前目录免费且 chat / responses / messages 三端点都 200，
+  `flint-v1.1` 是 2026-12-21 起长期免费、上下文 262k。设置后 `default_model=flint-v1.1`，
+  09:28:46Z 下一轮 canary 通过（`canary_ok=true` / `canary_model=flint-v1.1`），`audit.py` 8 项 **0 FAIL / 2 WARN**。
+  **待办**：上游修好 nemotron 后把 `fallback_model` 改回空（否则目录默认模型永远被钉在 `flint-v1.1`）；
+  更具要的是修「单次 `not available on this endpoint` 不降级」的根因（阈值 `modelUnavailMinFails=2` +
+  TTL 10 分钟 < canary 15 分钟周期）。
+- 重启复核：/data 保留 —— `zupxzenogljb` 仍 `enabled=false`；10 条出口预检全 ok；
+  `[pool-heal]` 09:14Z 轮死 1 条出口（`your.com` 一个）→ rotate 后复活；账号 ready=9 / degraded=0 / blocked=0；
+  重启后 `quota_fresh` 在一段时间内为 0（额度快照需重新探测，未影响 ready）。
