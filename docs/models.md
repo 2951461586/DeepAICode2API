@@ -8,13 +8,18 @@
 ## 二、支持的模型
 
 模型目录**完全由上游下发**：网关只做缓存与别名，上游新增或下线模型都无需改代码。
-下表是 **2026-12-23 07:58Z**（v0.3.18 重启后）从线上 `/v1/models` 导出的实时目录
-（39 个：4 免费 / 35 付费，`default` 为 `nemotron-3.5-lightning-free`）。
-**上游目录在灰度摇摆**：同上日 07:16Z–07:19Z 三次拉取是「39 条 17 免费 / 默认 glm-5.3-flash」
-（13 个 flash 档与 4 个新模型标 0 Theos，本表按 07:58Z 记录，它们现为 0.1–0.3 Theos）。
-12-22 之前还曾在「35 条 4 免费 / 默认 nemotron」与「35 条 13 免费 / 默认 glm-5.3-flash」之间交替，
-序列与观测时点见 [limitations.md](limitations.md)；历次目录变更（31→32→33→35→39、改名、改价、下线）见
-[changes.md](changes.md) 条目 118–133、139–141。
+下表是 **2026-12-25 08:44Z** 从线上 `/v1/models` 导出的实时目录
+（38 个：3 免费 / 35 付费，`default` 为 `nemotron-3.5-lightning-free`；`glyph-cluster` 当日下线）。
+**上游目录在灰度摇摆**：同日 08:36Z 拉取还是「38 条 16 免费 / 默认 glm-5.3-flash」
+（13 个 flash 档标 0 Theos，08:40Z 又回到 0.1–0.3，本表按 08:44Z 记录）；
+12-23 曾在一日之内摆过「39 条 4 免费 / 默认 nemotron」与「39 条 17 免费 / 默认 glm-5.3-flash」，
+12-22 之前在「35 条 4 免费 / 默认 nemotron」与「35 条 13 免费 / 默认 glm-5.3-flash」之间交替，
+序列与观测时点见 [limitations.md](limitations.md)；历次目录变更（31→32→33→35→39→38、改名、改价、下线）见
+[changes.md](changes.md) 条目 118–133、139–141、144。
+
+> `scripts/models-diff.py` 把漂移分两级：结构性（增 / 删 / ctx / max）退出码 1，计费（只动 Theos/次）
+> 只报告、不算失败（`--strict-billing` 才失败）—— 上游灰度一天摇几次计费，不分开就会把 CI 长期标红。
+> `--sync <快照> docs/models.md` 按快照重写本表（保留名称 / 说明），写完顺手改上面的条数与默认模型。
 
 > v0.3.9 起 `/v1/models` 的 `context_window` 是网关裁剪后的可用值（40000），上游标称另放
 > `catalog_context_window`；本表「上下文」列列的是**上游目录标称值**，`models-diff.py` 按它比对。
@@ -23,14 +28,12 @@
 > 网关也不解码（缺省时客户端走自带默认）。0.3.60 新增的可选目录字段 `harness`（`"deepseek"`）同样未下发、不解码。
 
 `Theos/次` 取自上游 `theosPerRequest`（字符串），`0` 即免费；控制台「模型目录」页读同一份数据。
-`glyph-cluster` 的 `contextWindow` 自 11-14 起是 256,000。网关 `FetchModels` 按上游实际返回
-原样透传，不做额外硬编码过滤。
+网关 `FetchModels` 按上游实际返回原样透传，不做额外硬编码过滤。
 
 | ID | 名称 | 上下文 | 最大输出 | Theos/次 | 说明 |
 | --- | --- | ---: | ---: | ---: | --- |
 | `beam-contributor` | Beam Contributor | 320,000 | 131,072 | **0** | 免费，纯文本（2026-12-18 新增） |
 | `flint-v1.1` | Flint v1.1 | 262,144 | 196,608 | **0** | 免费，纯文本（2026-12-21 新增；同日 `subq-savant-1.4` 下线，12-22 由 `subq-savant-1.5` 接替） |
-| `glyph-cluster` | Glyph Cluster | 256,000 | 131,072 | **0** | 免费，纯文本；实测上限 **256k**（260k 完整、320k 硬拒绝） |
 | `nemotron-3.5-lightning-free` | Nemotron 3.5 Lightning Free | 320,000 | 65,000 | **0** | 免费，纯文本，**当前默认模型**（2026-12-18 新增；12-22/23 曾在 `glm-5.3-flash` 与它之间摇摆） |
 | `deepseek-v4.1-flash` | DeepSeek V4.1 Flash 1214 | 320,000 | 131,072 | 0.1 | 付费（12-22/23 在 0 与 0.1 之间摇摆；上游下拉是 `DeepSeek V4.1 Flash 1214`） |
 | `glm-5.3-flash` | GLM 5.3 Flash | 320,000 | 131,072 | 0.1 | 付费（12-18 起 0.1，12-19~12-23 多次摆动 0/0.1）；实测 320k 完整（见 [api.md](api.md) 上下文契约） |
@@ -71,17 +74,19 @@
 说明：
 
 - 只有 `beam-contributor` / `deepai-cyber` / `ergo-1.0` / `flint-v1.1` / `glm-5.3` /
-  `glyph-cluster` / `ling-3.0-flash` / `minimax-m3` / `nemotron-3.5-lightning-free` 是纯文本（`input: [text]`），其余都接受图片输入
+  `ling-3.0-flash` / `minimax-m3` / `nemotron-3.5-lightning-free` 是纯文本（`input: [text]`），其余都接受图片输入
   （`input: [text, image]`）；全部支持推理（`reasoning`）；
-- **车道 7 / 8 / 9 的目录把 `contextWindow` 统一收敛到 320,000，只有 `glyph-cluster`
-  是 256,000**（0.3.41 起的线上目录）。`muse-ember` 曾在 2026-12-09 标称到 1,048,576，
+- **车道 7 / 8 / 9 的目录把 `contextWindow` 统一收敛到 320,000**（`glyph-cluster` 已下线，
+  它此前是 256,000，见 `docs/changes.md`）。`muse-ember` 曾在 2026-12-09 标称到 1,048,576，
   但 2026-12-18 复核时上游已改回 320,000（网关本按 320k 处理，无行为变化）。
   **计费面 12-18 起反复调整**：12-18 免费模型从 11 缩到 4 个（`glm-5.3-flash` /
   `deepseek-v4.1-flash` / `muse-ember` / `qwen-4-35b-a3b` 等 9 个 flash 档改为 0.1–0.3 Theos/次），
   12-19 / 12-22 / 12-23 又反复摆回「9 个 flash 档 0 Theos / `default=glm-5.3-flash`」，
   12-22 起新增 4 个模型（`mistral-5-nano` / `hy4-flash` / `subq-savant-1.5` / `ling-3.0-flash`）后总数到 39；
   **2026-12-23 07:16Z–07:19Z 是「17 免费 / 默认 glm-5.3-flash」，07:58Z v0.3.18 重启后回到本表的
-  「4 免费 / 35 付费 / 默认 nemotron-3.5-lightning-free」**（4 个新模型 0.1 Theos）。
+  「4 免费 / 35 付费 / 默认 nemotron-3.5-lightning-free」**（4 个新模型 0.1 Theos）；
+  **12-25 `glyph-cluster` 下线（39 → 38 条），当日 08:36Z 曾摇到「16 免费 / 默认 glm-5.3-flash」，
+  08:40Z 起回到本表「3 免费 / 35 付费 / 默认 nemotron」**。
   网关 `requireQuota` 按 `theosPerRequest > 0` 自动决定计费选号、`default` 跟目录，
   四份目录（A 35 条 4 免费 / B 35 条 13 免费 / C 39 条 17 免费 / D 39 条 4 免费）交替时**无需改代码**，只按当前目录自适应（见 [limitations.md](limitations.md)）。
   **2026-11-19 复测：车道 5 / 6 / 7 拿到的目录完全一致**（当时 27 个模型零差异），
@@ -96,7 +101,8 @@
   `/v1/models` 的 `deepai` 元信息里也能读到；
 - **以线上 `/v1/models` 为准**：仓库里不放状态文件（`deepaicode2api-data*.json`
   是运行期产物，含上游 Key，已 gitignore 且已清理）；本表与 `/v1/models` 不一致时，
-  先在控制台点「刷新模型目录」再按本表格式重新导出。
+  先看 `scripts/drift-check.sh` 的报告，计费摆动不用改表，结构性漂移用
+  `python3 scripts/models-diff.py --sync <快照> docs/models.md` 重写表格。
 - **内置兜底条目**：目录为空（首启未拉到 / 刷新失败）时 `/v1/models`
   只回一条 `glm-5.3-flash`（ctx 320,000、maxTokens 131,072、text+image、reasoning；
   内置条目写免费，与 12-22 起的线上价一致，仅离线兜底用）。旧构建写的是 `1,048,576`，会让客户端按 1M

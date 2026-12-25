@@ -11,6 +11,7 @@
 | `lint.sh` | POSIX `sh` + Go + Node | 与 CI 一致的本地静态门禁：gofmt、go vet、反向依赖架构边界检查、前端全部 JS 语法检查、控制台 DOM 冒烟；默认附带 `go test`，传 `--no-test` 只跑静态检查与前端冒烟 | `sh scripts/lint.sh` / `sh scripts/lint.sh --no-test` |
 | `coverage-gate.sh` | `bash` + Go | 按包检查最低单测覆盖率红线，防止重构搬移代码时遗漏测试 | `bash scripts/coverage-gate.sh` |
 | `console-smoke.mjs` | Node.js（零依赖） | 控制台前端 DOM 冒烟测试：校验全部 ES 模块导出、i18n 词典一致性与关键交互逻辑 | `node scripts/console-smoke.mjs` |
+| `models-diff.py` | Python 3（stdlib） | 模型目录比对（`drift-check.sh` / 每周 drift.yml 用）：结构性漂移（增删 / ctx / max）退出码 1，计费（只动 Theos/次）只报告（`--strict-billing` 才算失败）；`--sync` 按快照重写 `docs/models.md` 表格（保留名称 / 说明），`--selfcheck` 由 `lint.sh` 调 | `python3 scripts/models-diff.py <快照> docs/models.md [--sync]` |
 | `race-shim.sh` | POSIX `sh`（Windows + scoop mingw） | 为只带 `ld.bfd.exe` 的 mingw runtime 补齐 `ld.exe`，使 Windows 下 `go test -race` 可用 | `sh scripts/race-shim.sh` |
 
 ---

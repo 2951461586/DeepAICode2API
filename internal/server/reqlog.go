@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -208,7 +209,10 @@ func (l reqLog) doneStatus(status int, outLen int, usage gateway.Usage, err erro
 	if l.outBytes > 0 {
 		e.BodyBytes = l.outBytes
 		// 90% 阈值：留一点余量给重试时补的 system 消息 / 报错前的重试。
-		if limit := respstate.ContextBodyBytes(); limit > 0 && l.outBytes >= limit*9/10 {
+		// body cap 已拒的请求不算「接近」——它根本没发去上游，2026-12-25 线上每 5 条
+		// WARN 里 4 条是这种 400，真实预警被淡没。
+		var bce *bodyCapError
+		if limit := respstate.ContextBodyBytes(); limit > 0 && l.outBytes >= limit*9/10 && !errors.As(err, &bce) {
 			e.BodyNearCap = true
 			warnNearCap(l.endpoint, l.model, l.outBytes, limit)
 		}

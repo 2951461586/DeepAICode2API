@@ -1268,3 +1268,45 @@ checkin 结果带 `exit`）；`internal/proxy/proxy_test.go`（EgressKey 跨形�
   （日志 `出口代理可用`），未知出口 `169.254.169.254:80` 回 400；容器内 `[pool-heal]`
   01:12 首轮走新路径 `池 10 账号 13 出口 10` 全活 `无需替换`；本机再跑一轮 pool-heal
   （临时池文件）池文件零改动；`audit.py` 8 项 0 FAIL / 2 WARN（同前）。
+
+## 144. 2026-12-25 二次扫描（38 条 / glyph-cluster 下线）+ 停用负余额号 + models-diff 漂移分级 / `--sync` + body cap WARN 只报未拒请求
+
+**扫描（线上 v0.3.19 / HEAD f15616c，08:35Z–08:45Z）**：
+
+- 客户端 `latest.yml` 仍 **0.3.61**（与 `AppVersion` 一致，零漂移）；`lane=10 / lane_compiled=10 /
+  lane_upstream=10 / lane_drift=0`、`canary_ok=true`。
+- **目录 39 → 38，`glyph-cluster` 下线**；同日仍在摇摆：08:36Z 拉取是 38 条 16 免费 / 默认
+  `glm-5.3-flash`，08:40Z 回到 38 条 3 免费 / 35 付费 / 默认 `nemotron-3.5-lightning-free`
+  （13 个 flash 档 0 ↔ 0.1/0.2）。`docs/models.md` 按 08:44Z 快照用 `--sync` 重写（只删了 `glyph-cluster` 一行）。
+- 线上 `audit.py` 10 项 **0 FAIL / 2 WARN**（`model_not_found` 8、`dup_body_400` 159），
+  跨快照对账三项相等。近 13.5h 2000 条日志：200 1050 / **502 595** / 400 330 / 499 18 / 504 4 / 408 3；
+  502 里 **573 是 `deepseek-v4.1-flash`**，全部来自单客户端 `111.91.28.65`（AsyncOpenAI/Python 2.37.0），
+  2m 空闲超时 405 + unexpected EOF 189，分散 12 个账号、p50 延迟 121s → 上游长流式行为，非网关/号池；
+  400 里 body cap 322（>192512 B，okhttp 151 + AsyncOpenAI 85，qwen-4-35b-a3b 158 / claude-haiku-5-5 89）、
+  `nemotron-3.5-lightning-free not available` 8（messages 4 / responses 4，默认模型端点问题，未动）。
+- 号池：13 账号 / 10 出口，`exits_failed=0`、10 条出口预检全 ok、`[pool-heal]` 08:16Z 全活无需替换；
+  `ready=9` / `quota_fresh=10` / degraded=0 / blocked=0。4 个号异常：`zupxzenogljb` 余额 **-15.81**（quota_age 1440s）、
+  `liziwww235` / `ming49798` 余额 0 且 quota 20min 未刷新、`bharatarelli203` 当日额度用完（14:33Z 恢复）。
+  `healthz.quota_due=0` 与 accounts 里 3 条 `quota_due=true` 同名不同义（6h `GuardStaleAfter` vs 15min `QuotaStaleAfter`），已记录未改。
+
+**处置**：`zupxzenogljb` 用 `POST /admin/api/accounts {"action":"toggle","id":"f4c3e26c8cc7ab1b"}`
+停用（enabled=false，账号仍在池里但不再被调度；它原先占用的出口 `…edge-7…:7143` 空闲）。
+
+**改动**：
+
+- `scripts/models-diff.py`：漂移分两级——**结构性**（增 / 删 / ctx / max）退出码 1、**计费**
+  （只动 Theos/次）只报告退出码 0（`--strict-billing` 才失败），本轮 14 处漂移里 13 处是后者；
+  新增 `--sync <快照> [docs/models.md]` 按快照重写表格（按 (Theos, ID) 排序，保留名称 / 说明，
+  新增行标注「自动同步（日期，待补说明）」，写完提示改文档头部条数 / 默认模型）；
+  新增 `--selfcheck`（分级 / 结构性判据 / sync 排序与保留说明 / sync 后零漂移）并接进 `scripts/lint.sh`。
+- `scripts/drift-check.sh`：退出码注释同步（计费摆动不算失败）；
+  `scripts/README.md` 补 `models-diff.py` 一行。
+- `internal/server/reqlog.go`：body cap 已拒（400）的请求不再标 `BodyNearCap` 也不打
+  「上游请求体接近静默截断阈值」WARN —— 扫描里 322 条 400 全在打这条「接近」告警（其实已拒）；
+  `reqlog_test.go` 新增「已被 body cap 拒绝」子用例（400 + 不标 `BodyNearCap`）。
+- `docs/models.md`：头部改成 12-25 08:44Z 观测（38 条 3 免费 / 默认 nemotron、glyph-cluster 下线、
+  当日摇摆序列）、写明 `models-diff.py` 两级判据与 `--sync`、删掉 `glyph-cluster` 的 256k 说明。
+
+**测试**：`models-diff.py --selfcheck` OK；`go test ./...` 全绿；`sh scripts/lint.sh --no-test` 通过
+（pool-heal + models-diff 两个 selfcheck、前端冒烟）。`models-diff.py` 对 08:44Z 快照与同步后的文档零差异。
+**未上线**：`reqlog.go` 改动需随下一个 tag（v0.3.20 或之后）；`models-diff.py` / `drift-check.sh` 是脚本，CI 直接生效。

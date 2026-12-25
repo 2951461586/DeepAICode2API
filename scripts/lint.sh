@@ -37,6 +37,7 @@ fi
 if command -v python3 >/dev/null 2>&1; then
 	python3 -m py_compile scripts/pool-heal.py scripts/models-diff.py
 	python3 scripts/pool-heal.py --selfcheck
+	python3 scripts/models-diff.py --selfcheck
 else
 	echo "未安装 python3，跳过运维脚本检查"
 fi

@@ -136,6 +136,24 @@ func TestReqLogRecordsOutboundBytes(t *testing.T) {
 		}
 	})
 
+	t.Run("已被 body cap 拒绝", func(t *testing.T) {
+		s, _ := newTestServer(t, nil)
+		rl := s.newReqLog("sk-test", nil, "glm-5.3-flash", "chat", false, time.Now(), 12).
+			withOutboundBytes(limit + 2000)
+		rl.done(0, gateway.Usage{}, &bodyCapError{Bytes: limit + 2000, Limit: limit})
+
+		logs := s.Store.Logs(1)
+		if len(logs) != 1 {
+			t.Fatalf("日志条数 = %d，期望 1", len(logs))
+		}
+		if logs[0].Status != http.StatusBadRequest {
+			t.Fatalf("Status = %d，期望 400", logs[0].Status)
+		}
+		if logs[0].BodyNearCap {
+			t.Fatal("已被拒绝的请求不应标记 BodyNearCap（它不是「接近」，是已拒）")
+		}
+	})
+
 	t.Run("普通大小", func(t *testing.T) {
 		s, _ := newTestServer(t, nil)
 		rl := s.newReqLog("sk-test", nil, "glm-5.3-flash", "chat", false, time.Now(), 12).

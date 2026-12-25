@@ -10,8 +10,10 @@
 #   GATEWAY_KEY=sk-... sh scripts/drift-check.sh   # 再加模型目录（走你自己的网关）
 #   GATEWAY_URL=http://127.0.0.1:10087 GATEWAY_KEY=... sh scripts/drift-check.sh
 #
-# 退出码：0 = 无漂移；1 = 有漂移（客户端版本落后 / 目录与文档不一致）。
+# 退出码：0 = 无结构性漂移（客户端版本一致，计费摆动只报告）；
+#         1 = 客户端版本落后 / 目录结构性漂移（增删 / ctx / max）。
 # CI 每周跑一次（.github/workflows/drift.yml），发布前也应手动跑一次。
+# 计费摆动不算失败（想要严格比对就自己跑 models-diff.py --strict-billing）。
 set -eu
 
 cd "$(dirname "$0")/.."
