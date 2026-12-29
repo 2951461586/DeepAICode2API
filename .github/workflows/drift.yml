@@ -1,6 +1,7 @@
 name: drift
 
-# 上游漂移检查：客户端版本（公开数据）+ 模型目录（需要 GATEWAY_KEY secret）。
+# 上游漂移检查：客户端版本（公开数据）+ 模型目录（需要 GATEWAY_KEY secret）+ 线上健康
+# （公开 /healthz 硬指标：status / canary_ok / ready / lane_drift）。
 #
 # 为什么单独一个 workflow：它依赖外网（downloads.deepai.org / 自己的网关），
 # 放进 ci.yml 会让「上游抖一下」变成 PR 红灯。每周跑一次 + 手动触发即可。
@@ -23,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 客户端版本 + 模型目录
+      - name: 客户端版本 + 模型目录 + 线上健康
         env:
           GATEWAY_KEY: ${{ secrets.GATEWAY_KEY }}
         run: sh scripts/drift-check.sh

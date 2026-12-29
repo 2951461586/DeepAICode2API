@@ -6,7 +6,7 @@
 完整的方案与验收标准见 `optimization-plan.md`（那是施工前写的计划，本文是施工后的事实）。
 
 **本文是索引，条目正文按编号分卷**（2026-12 拆分，单文件曾 492 KB）：
-[`001–030`](changes/entries-001-030.md) · [`031–060`](changes/entries-031-060.md) · [`061–090`](changes/entries-061-090.md) · [`091–114`](changes/entries-091-114.md) · [`115–`](changes/entries-115-144.md)（最新卷，写到 144 再开新卷）。
+[`001–030`](changes/entries-001-030.md) · [`031–060`](changes/entries-031-060.md) · [`061–090`](changes/entries-061-090.md) · [`091–114`](changes/entries-091-114.md) · [`115–144`](changes/entries-115-144.md) · [`145–`](changes/entries-145-174.md)（最新卷，写到 174 再开新卷）。
 
 ### 索引（倒序，最新在前）
 
@@ -14,6 +14,7 @@
 
 | 版本 | 条目 | 一句话 |
 | --- | --- | --- |
+| v0.3.22 | 145 | 12-29 线上扫描五项优化：Anthropic body_cap 400 文案改成 claude-cli 认得、的 `prompt is too long: …`（之前同 body 原样重试 4 次）；`checkin_block_ms` 2000 + `log_keep` 10000（线上 PATCH）；`pool-heal.py` 摘掉只绑停用号的闲置出口（池 > `POOL_TARGET` 时）；`docs/models.md` 42 条同步（16 免费 / 默认 glm-5.3-flash）；`drift-check.sh` 加公开 `/healthz` 硬指标拨测（CI 每周） |
 | v0.3.21 | 144 | 修 P2-7 根因：`not available on this endpoint` 一次即事实（删掉 5 分钟 / 2 次失败窗口）、不可用 TTL 10 分钟 → 45 分钟（> canary 15 分钟周期）；上线后 `fallback_model` 改回空（上游 nemotron 已恢复，`default_model` 回目录默认） |
 | v0.3.20 | 144 | 二次扫描（38 条 / `glyph-cluster` 下线 / 计费仍摇）+ 线上停用负余额号 `zupxzenogljb` + `models-diff.py` 漂移分级（结构性 exit 1 / 计费只报告）与 `--sync` 重写 `models.md` + body cap 已拒请求不再打「接近阈值」WARN；上线后发现默认模型 `nemotron-3.5-lightning-free` 被上游全端点 400，先 `fallback_model=flint-v1.1` 临时恢复 canary（根因待修） |
 | v0.3.19 | 143 | 修 pool-heal 判活盲区：出口预检成为网关一等事实（`GET/POST /admin/api/exits`、强制重探跳过 10 分钟 TTL、checkin 结果带 `exit`、healthz `exits_failed`），`pool-heal.py` 判死 / rotate / 新候选复验改按出口预检（旧网关自动回退账号口径；全池预检失败时先确认兜底路径） |

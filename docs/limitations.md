@@ -113,7 +113,10 @@
   `body_cap_mode` 默认 `reject`；**线上 2026-12-19 起设为 192512（188 KB）**）：上游在约 196 KB 处会对请求体「静默砍头」
   （issue #7：保留尾部、丢掉开头的 system / 最初几轮，`usage.prompt_tokens`
   钉在约 40k）。`reject` 直接回 `400 invalid_request_error`（`error.code=context_length_exceeded`）
-  并说明字节数、上限与压缩历史提示，不再把已知会被截断的请求送上去（issue #16）；控制台可改回 `warn`
+  并说明字节数、上限与压缩历史提示，不再把已知会被截断的请求送上去（issue #16）；
+  `/v1/messages` 的 400 文案以 Anthropic 原生 `prompt is too long: N bytes > M bytes maximum`
+  开头（v0.3.22）：claude-cli 只认这句才触发自动压缩，之前给它 `context_length_exceeded`
+  会把同一请求体原样重试 4 次；控制台可改回 `warn`
   （只把这类请求记进日志 `body_near_cap` + WARN，阈值 90%）。环境变量
   `DEEPAI2API_CONTEXT_BODY_BYTES` 仍可兜底（控制台设置优先）；
 - **三类超时预算**（v0.1.28 起可在控制台调）：`nonstream_budget_sec`（非流式请求

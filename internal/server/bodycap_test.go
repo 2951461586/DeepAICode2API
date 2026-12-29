@@ -118,6 +118,10 @@ func TestAnthropicRejectsOversizedBodyWithCode(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), contextLengthExceededCode) {
 		t.Fatalf("Anthropic 错误也应带 %s，实际 %s", contextLengthExceededCode, rec.Body.String())
 	}
+	// claude-cli 只认 Anthropic 原生措辞才会自动压缩，否则同一请求体会原样重试。
+	if !strings.Contains(rec.Body.String(), "prompt is too long:") {
+		t.Fatalf("Anthropic 文案开头应为 prompt is too long，实际 %s", rec.Body.String())
+	}
 }
 
 // TestChatTextLenCountsToolCalls 确认只出 tool_calls 的响应不再记成 0。

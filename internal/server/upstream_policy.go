@@ -99,10 +99,13 @@ type failurePolicy struct {
 	anthropicType string
 	code          string // 非空时 error.code 用该字符串（如 context_length_exceeded）
 	message       string
-	rawBody       []byte // 非空时原始 JSON 透传（仅 OpenAI 信封）
-	action        upstreamAction
-	retrySame     bool // 同号再试一次（仅 5xx）
-	clientGone    bool // context.Canceled：客户端已断开，不能写响应
+	// anthropicMessage 非空时 Anthropic 信封用它代替 message（措辞要按客户端习惯挑，
+	// 见 bodyCapError.anthropicText）。
+	anthropicMessage string
+	rawBody          []byte // 非空时原始 JSON 透传（仅 OpenAI 信封）
+	action           upstreamAction
+	retrySame        bool // 同号再试一次（仅 5xx）
+	clientGone       bool // context.Canceled：客户端已断开，不能写响应
 }
 
 // anthropicErrType 把上游状态码映射成 Anthropic 错误信封的 type。
@@ -128,7 +131,7 @@ func policyFor(err error) failurePolicy {
 		return failurePolicy{
 			status: http.StatusBadRequest, openaiType: "invalid_request_error",
 			anthropicType: "invalid_request_error", code: contextLengthExceededCode,
-			message: bce.Error(), action: actReturn,
+			message: bce.Error(), anthropicMessage: bce.anthropicText(), action: actReturn,
 		}
 	}
 	var he *deepai.HTTPError

@@ -6,12 +6,12 @@
 # 自动判据（协议面逐字节复核仍需要人工，见 docs/recon.md）。
 #
 # 用法：
-#   sh scripts/drift-check.sh                  # 只查客户端版本（公开数据）
+#   sh scripts/drift-check.sh                  # 只查客户端版本 + 线上健康（公开数据）
 #   GATEWAY_KEY=sk-... sh scripts/drift-check.sh   # 再加模型目录（走你自己的网关）
 #   GATEWAY_URL=http://127.0.0.1:10087 GATEWAY_KEY=... sh scripts/drift-check.sh
 #
-# 退出码：0 = 无结构性漂移（客户端版本一致，计费摆动只报告）；
-#         1 = 客户端版本落后 / 目录结构性漂移（增删 / ctx / max）。
+# 退出码：0 = 无结构性漂移（客户端版本一致，计费摆动只报告，线上健康）；
+#         1 = 客户端版本落后 / 目录结构性漂移 / 线上健康硬指标不过。
 # CI 每周跑一次（.github/workflows/drift.yml），发布前也应手动跑一次。
 # 计费摆动不算失败（想要严格比对就自己跑 models-diff.py --strict-billing）。
 set -eu
@@ -46,6 +46,31 @@ else
 		fail=1
 	else
 		python3 scripts/models-diff.py "$tmp" docs/models.md || fail=1
+	fi
+fi
+
+# 3) 线上健康：公开 /healthz 的硬指标（不需要凭据）。
+#    只把「明确坏了」算失败：抓不到 / status!=ok / canary_ok=false / ready=0 /
+#    lane_drift!=0。canary 是唯一一条端到端自检（免费模型真调一次 + 每 15 分钟一轮），
+#    之前 modelhealth 的坑就是 canary_ok 变 false 没人看（v0.3.20 教训）。
+gwurl="${GATEWAY_URL:-https://deepaicode2api.go.altare.global}"
+case "$gwurl" in */) gwurl="${gwurl%/}" ;; esac
+hz=$(curl -fsS -m 30 "$gwurl/healthz" 2>/dev/null || true)
+if [ -z "$hz" ]; then
+	echo "线上健康：抓不到 $gwurl/healthz" >&2
+	fail=1
+else
+	# 字段靠 sed 抽（JSON 行内、字段唯一），不引入 jq / python 依赖。
+	hv=$(printf '%s' "$hz" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+	hs=$(printf '%s' "$hz" | sed -n 's/.*"status":"\([^"]*\)".*/\1/p')
+	hc=$(printf '%s' "$hz" | sed -n 's/.*"canary_ok":\([a-z]*\).*/\1/p')
+	hr=$(printf '%s' "$hz" | sed -n 's/.*"ready":\([0-9]*\).*/\1/p')
+	hd=$(printf '%s' "$hz" | sed -n 's/.*"lane_drift":\([0-9]*\).*/\1/p')
+	if [ "$hs" = "ok" ] && [ "$hc" = "true" ] && [ "${hr:-0}" -gt 0 ] && [ "${hd:-0}" = "0" ]; then
+		echo "线上健康：$hv ok（ready=$hr canary_ok=$hc lane_drift=$hd）"
+	else
+		echo "线上健康异常：version=$hv status=$hs canary_ok=$hc ready=$hr lane_drift=$hd" >&2
+		fail=1
 	fi
 fi
 

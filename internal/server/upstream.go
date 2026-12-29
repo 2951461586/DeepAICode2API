@@ -388,10 +388,18 @@ func writeAnthropicUpstreamErr(w http.ResponseWriter, err error) {
 		return
 	}
 	if p.code != "" {
-		writeAnthropicErrCode(w, p.status, p.anthropicType, p.message, p.code)
+		writeAnthropicErrCode(w, p.status, p.anthropicType, p.anthropicMsg(), p.code)
 		return
 	}
-	writeAnthropicErr(w, p.status, p.anthropicType, p.message)
+	writeAnthropicErr(w, p.status, p.anthropicType, p.anthropicMsg())
+}
+
+// anthropicMsg 选 Anthropic 信封用的文案：有专用措辞用它，否则回通用 message。
+func (p failurePolicy) anthropicMsg() string {
+	if p.anthropicMessage != "" {
+		return p.anthropicMessage
+	}
+	return p.message
 }
 
 // admissionWait / admissionPoll 是「池里暂时没有空槽」时的排队上限与轮询间隔。

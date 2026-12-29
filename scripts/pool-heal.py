@@ -458,6 +458,26 @@ def drop_lock():
         log("删锁失败（下轮会按陈旧锁处理）", e)
 
 
+def idle_exits(pool, accs):
+    """只绑了停用号（enabled=false）的出口：池子超目标时该摘掉。
+
+    2026-12-29 线上：`zupxzenogljb` 停用后它那条 `…edge-7…:7143` 没人用却在池里
+    被每轮白探（探测 age 24min、24h 6 次 CONNECT 503），还占着 UR 名额。
+    一个号都没绑的无主出口是有意的备用候选，不算闲置。"""
+    bound = {}
+    for a in accs:
+        bound.setdefault(ekey(a.get("proxy")), []).append(bool(a.get("enabled", True)))
+    return [u for u in pool if bound.get(ekey(u)) and not any(bound[ekey(u)])]
+
+
+def drop_exit(url):
+    """把一条出口从池文件里摘掉，并删掉它对应的 UR client（别的任务的除外）。"""
+    write_pool([u for u in read_pool() if ekey(u) != ekey(url)])
+    orphan = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url) and not foreign(c[1])]
+    if orphan:
+        ur_api("/network/remove-clients", {"client_ids": orphan})
+
+
 def prune_orphans(pool):
     """UR 账号侧只留池子里的出口（计划上限是按 active proxy 算的，留垃圾会挡住增补）。
     例外：description 命中 FOREIGN_PREFIXES 的 client 属于其它消费方，不删。"""
@@ -638,6 +658,12 @@ def selfcheck():
     bad_st = {"proxy": "isp.oxylabs.io:8001", "ok": False,
               "err": "proxy: CONNECT 被拒（HTTP/1.1 407 Unauthorized）"}
     assert exit_is_dead(bad_st) and not exit_is_dead(ok_st) and not exit_is_dead(None)
+    # 闲置出口：只绑停用号才算；有启用的号 / 无主出口都不算
+    assert idle_exits([a], [{"proxy": "host-a:7119", "enabled": False}]) == [a]
+    assert idle_exits([a], [{"proxy": "host-a:7119", "enabled": True}]) == []
+    assert idle_exits([a], [{"proxy": "", "enabled": False}]) == []
+    assert idle_exits([a, b], [{"proxy": "host-a:7119", "enabled": False},
+                              {"proxy": "u:p@host-b:7119", "enabled": True}]) == [a]
     # 事故正解：账号 checkin 成功（经兜底）不能推翻出口预检失败
     assert judge_exit(bad_st, [])[0] == "exit-probe", judge_exit(bad_st, [])
     assert judge_exit(bad_st, None)[0] == "exit-probe"
@@ -677,6 +703,14 @@ def main():
         log("池", len(pool), "账号", len(accs), "出口", len(by_exit))
 
         prune_orphans(pool)
+        # 池子超过目标才摘闲置出口；剩下是按目标保留的冗余。
+        for url in idle_exits(pool, accs):
+            if len(pool) <= POOL_TARGET:
+                break
+            drop_exit(url)
+            log("  摘掉闲置出口（只绑停用号）", short(url))
+            pool = [u for u in pool if ekey(u) != ekey(url)]
+            by_exit.pop(ekey(url), None)
         dead = find_dead(pool, by_exit)
         if not dead:
             log("无需替换")
@@ -688,10 +722,7 @@ def main():
                 log("  处理", short(url), "号", len(ids))
                 if not ids:
                     # 无主死出口：直接从池里摘掉并删 UR client
-                    write_pool([u for u in read_pool() if ekey(u) != ekey(url)])
-                    orphan = [c[0] for c in ur_clients() if ekey(c[2]) == ekey(url) and not foreign(c[1])]
-                    if orphan:
-                        ur_api("/network/remove-clients", {"client_ids": orphan})
+                    drop_exit(url)
                     log("    已清理无主出口")
                     continue
                 try_replace(url, ids)
