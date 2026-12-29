@@ -49,9 +49,12 @@
 
 **4）模型目录同步**
 
-- 线上 `/v1/models` 42 条（16 免费 / 26 付费，默认 `glm-5.3-flash`；新增
+- 线上 `/v1/models` 飘到 42 条（16 免费 / 默认 `glm-5.3-flash`；新增
   `deepai-cyber-hug` / `-janitor` / `-nerd` / `-snack`），`docs/models.md` 还是 12-25 的 38 条。
-- 用 `models-diff.py <快照> docs/models.md --sync` 重写表格并改头部观测时点，同步后零差异。
+- 用 `models-diff.py <快照> docs/models.md --sync` 重写表格。同步完 15 分钟后上游又摆了一次：
+  `nemotron-3.5-lightning-free` 下线、13 个 flash 档回到 0.1–0.3、**41 条 / 2 免费 / 默认
+  `beam-contributor`**（部署重启后的启动探测也是这份）—— 文档改按 06:14Z 的 41 条记录，
+  06:01Z 的「16 免费」窗口写进 `models.md` 头部摇摆序列；同步后零差异。
 
 **5）线上健康拨测（CI）**
 
@@ -59,6 +62,17 @@
   `canary_ok=true` / `ready>0` / `lane_drift=0`），任一不过退出码 1；
   `.github/workflows/drift.yml` 改走同一份脚本（每周一 02:00 UTC）。
 - 动机：v0.3.20 重启后 `canary_ok=false` 没人看见；canary 是唯一一条端到端自检。
+
+**发布与部署（2026-12-29，tag `v0.3.22`）**
+
+- 提交 `9f7a627` → tag `v0.3.22` 推送，image.yml 成功（digest
+  `sha256:3d88a438c055…7f828d`）；`sh scripts/deploy-altare.sh v0.3.22` 上线。
+- 复核：`/healthz` `version=v0.3.22` / `status=ok` / `canary_ok=true`（age 6s）；`audit.py` **7 项 0 FAIL / 1 WARN**
+  （`dup_body_400`）；`checkin_block_ms=2000` / `log_keep=10000` 重启后仍在。
+- 出口池：重启后首轮 `pool-heal` 06:10Z 摘掉了闲置出口（`摘掉闲置出口（只绑停用号）`），
+  同轮另一条意外 EOF 的出口 rotate 后复活；`/admin/api/exits` 现 **9 条全 ok / failed=0**。
+- 真调验证：`/v1/messages` 发 200 KB 请求体 → 400，`message` 以
+  `prompt is too long: 200101 bytes > 192512 bytes maximum.` 开头，`code=context_length_exceeded` 不变。
 
 **跳过（记录在案，不改）**：502/504 的 1.95%（39 条全是 `stream=true`、中位 122s 的上游
 2 分钟断流，limitations 已记录、拉长 `stream_idle_sec` 没用）；`ready 9/13` 与
